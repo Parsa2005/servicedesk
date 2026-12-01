@@ -34,12 +34,12 @@ class TicketService
             'status'            => 'open',
             'sla_started_at'    => $now,
             'sla_due_at'        => $now->copy()->addHours($hoursToAdd),
-            'notified_milestones' => [],
+            // 'notified_milestones' => [],
         ]);
 
         if ($request->hasFile('attachments')) {
             foreach ($request->file('attachments') as $file) {
-                $path = $file->store('ticket-attachments', 'public');
+                $path = $file->store('ticket-attachments', 'local');
 
                 $ticket->attachments()->create([
                     'file_path' => $path,
@@ -77,7 +77,7 @@ class TicketService
 
         if ($request->hasFile('attachments')) {
             foreach ($request->file('attachments') as $file) {
-                $path = $file->store('ticket-attachments', 'public');
+                $path = $file->store('ticket-attachments', 'local');
 
                 $ticket->attachments()->create([
                     'file_path' => $path,
@@ -112,7 +112,7 @@ class TicketService
 
         if ($request->hasFile('attachments')) {
             foreach ($request->file('attachments') as $file) {
-                $path = $file->store('ticket-comment-attachments', 'public');
+                $path = $file->store('ticket-comment-attachments', 'local');
 
                 $comment->attachments()->create([
                     'ticket_id'         => $ticket->id,

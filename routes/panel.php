@@ -32,12 +32,8 @@ Route::middleware(['auth', 'level:creator,admin'])
         Route::put('/users/{user}', [AdminController::class, 'update'])->name('users.update');
 
         
-        Route::get('/tickets', [AdminTicketController::class, 'index'])->name('tickets.index');
-        Route::get('/tickets/{ticket}', [AdminTicketController::class, 'show'])->name('tickets.show');
-        Route::post('/tickets/{ticket}/reply', [AdminTicketController::class, 'reply'])->name('tickets.reply');
-        Route::patch('/tickets/{ticket}/status', [AdminTicketController::class, 'status'])->name('tickets.status'); 
-        Route::put('/tickets/{ticket}/close', [AdminTicketController::class, 'close'])->name('tickets.close');   
-
+        Route::put('/{ticket}/close', 'close')->name('close');
+        Route::post('/{ticket}/assign', 'assign')->name('assign');
         
         Route::resource('companies', CompanyController::class)->except(['destroy']);
        

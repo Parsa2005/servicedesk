@@ -2,10 +2,10 @@
 
 namespace App\Providers;
 
-use Illuminate\Support\ServiceProvider;
+use App\Models\Permission;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
-use App\Models\Permission;
+use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,9 +23,11 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::before(function ($user, $ability) {
-            if (in_array($user->level, ['creator', 'admin'], true)) {
+            if ($user->level === 'creator' || (method_exists($user, 'isCreator') && $user->isCreator())) {
                 return true;
             }
+
+            return null;
         });
 
         try {
