@@ -18,6 +18,7 @@ Route::middleware(['auth', 'level:creator,admin'])
     ->prefix('panel')
     ->as('panel.')
     ->group(function () {
+        
 
        
         Route::get('/menu', [DashboardController::class, 'index'])->name('menu');
