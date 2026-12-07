@@ -20,12 +20,26 @@ class DepartmentRequest extends FormRequest
     {
         return [
             'company_id' => [
-                'required', 
+                'required',
                 'exists:companies,id',
                 function ($attribute, $value, $fail) {
                     $authUser = $this->user();
-                    // اگر ادمین کل نیست، نمی‌تواند برای شرکت دیگری دپارتمان بسازد
-                    if (!$authUser->isCreator() && $value != $authUser->company_id) {
+
+                    if ($authUser->isCreator()) {
+                        return;
+                    }
+
+                    $isManager = $authUser->roles()->where('slug', 'company-manager')->exists();
+                    if ($isManager && $authUser->company) {
+                        $allowedIds = $authUser->company->getDescendantCompanyIds();
+                        if (!in_array((int) $value, $allowedIds, true)) {
+                            $fail('شما مجاز به انتخاب شرکت دیگری نیستید.');
+                        }
+
+                        return;
+                    }
+
+                    if ((int) $value !== (int) $authUser->company_id) {
                         $fail('شما مجاز به انتخاب شرکت دیگری نیستید.');
                     }
                 }
@@ -35,13 +49,12 @@ class DepartmentRequest extends FormRequest
         ];
     }
 
-    
     public function validatedData(): array
     {
         $data = $this->validated();
-        
-        $data['slug'] = $this->filled('slug') 
-            ? Str::slug($this->slug) 
+
+        $data['slug'] = $this->filled('slug')
+            ? Str::slug($this->slug)
             : Str::slug($this->name);
 
         return $data;

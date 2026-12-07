@@ -7,28 +7,34 @@ use App\Models\User;
 
 class DepartmentPolicy
 {
-    protected function canAccessCompany(User $user, ?int $companyId): bool
+    protected function isCompanyManager(User $user): bool
+    {
+        return $user->roles()->where('slug', 'company-manager')->exists();
+    }
+
+    protected function canAccessDepartment(User $user, Department $department): bool
     {
         if ($user->isCreator()) {
             return true;
         }
 
-        if (!$companyId) {
+        if ($this->isCompanyManager($user) && $user->company) {
+            $allowedCompanyIds = $user->company->getDescendantCompanyIds();
+
+            return in_array((int) $department->company_id, $allowedCompanyIds, true);
+        }
+
+        if (!$user->department_id) {
             return false;
         }
 
-        $isManager = $user->roles()->where('slug', 'company-manager')->exists();
-        if ($isManager && $user->company) {
-            return in_array((int) $companyId, $user->company->getDescendantCompanyIds(), true);
-        }
-
-        return (int) $user->company_id === (int) $companyId;
+        return (int) $department->id === (int) $user->department_id;
     }
 
     public function viewAny(User $user): bool
     {
         return $user->isCreator()
-            || $user->roles()->where('slug', 'company-manager')->exists()
+            || $this->isCompanyManager($user)
             || $user->hasPermission('departments.index')
             || $user->hasPermission('departments.view');
     }
@@ -36,29 +42,29 @@ class DepartmentPolicy
     public function create(User $user): bool
     {
         return $user->isCreator()
-            || $user->roles()->where('slug', 'company-manager')->exists()
+            || $this->isCompanyManager($user)
             || $user->hasPermission('departments.create');
     }
 
     public function update(User $user, Department $department): bool
     {
-        if (!$this->canAccessCompany($user, $department->company_id)) {
+        if (!$this->canAccessDepartment($user, $department)) {
             return false;
         }
 
         return $user->isCreator()
-            || $user->roles()->where('slug', 'company-manager')->exists()
+            || $this->isCompanyManager($user)
             || $user->hasPermission('departments.edit');
     }
 
     public function delete(User $user, Department $department): bool
     {
-        if (!$this->canAccessCompany($user, $department->company_id)) {
+        if (!$this->canAccessDepartment($user, $department)) {
             return false;
         }
 
         return $user->isCreator()
-            || $user->roles()->where('slug', 'company-manager')->exists()
+            || $this->isCompanyManager($user)
             || $user->hasPermission('departments.delete');
     }
 }
