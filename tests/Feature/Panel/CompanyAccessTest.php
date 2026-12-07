@@ -3,6 +3,8 @@
 namespace Tests\Feature\Panel;
 
 use App\Models\Company;
+use App\Models\Permission;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -12,16 +14,20 @@ class CompanyAccessTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function makeCompany(array $attributes = []): Company
+    private function givePermissionToAdmin(User $admin, string $permissionSlug): void
     {
-        $name = $attributes['name'] ?? 'Company ' . Str::random(6);
+        $role = Role::create([
+            'name' => 'Role ' . Str::random(6),
+            'slug' => 'role-' . Str::random(8),
+        ]);
 
-        return Company::create(array_merge([
-            'name' => $name,
-            'slug' => Str::slug($name . '-' . Str::random(4)),
-            'is_active' => true,
-            'parent_id' => null,
-        ], $attributes));
+        $permission = Permission::firstOrCreate(
+            ['slug' => $permissionSlug],
+            ['name' => $permissionSlug]
+        );
+
+        $role->permissions()->attach($permission->id);
+        $admin->roles()->attach($role->id);
     }
 
     public function test_guest_cannot_access_companies_index(): void
@@ -73,7 +79,7 @@ class CompanyAccessTest extends TestCase
             'level' => 'creator',
         ]);
 
-        $company = $this->makeCompany([
+        $company = Company::factory()->create([
             'name' => 'Old Company Name',
             'slug' => 'old-company-name',
         ]);
@@ -98,8 +104,8 @@ class CompanyAccessTest extends TestCase
             'level' => 'creator',
         ]);
 
-        $parent = $this->makeCompany(['name' => 'Parent Corp']);
-        $this->makeCompany([
+        $parent = Company::factory()->create(['name' => 'Parent Corp']);
+        Company::factory()->create([
             'name' => 'Child Corp',
             'parent_id' => $parent->id,
         ]);
@@ -122,7 +128,7 @@ class CompanyAccessTest extends TestCase
             'level' => 'creator',
         ]);
 
-        $company = $this->makeCompany(['name' => 'Leaf Company']);
+        $company = Company::factory()->create(['name' => 'Leaf Company']);
 
         $response = $this->actingAs($creator)
             ->from(route('panel.companies.index'))
@@ -145,5 +151,89 @@ class CompanyAccessTest extends TestCase
         $response = $this->actingAs($admin)->get(route('panel.companies.index'));
 
         $response->assertForbidden();
+    }
+
+    public function test_admin_with_permission_sees_only_companies_in_scope(): void
+    {
+        $rootCompany = Company::factory()->create(['name' => 'Root Group']);
+        $childCompany = Company::factory()->create([
+            'name' => 'Child Branch',
+            'parent_id' => $rootCompany->id,
+        ]);
+        $foreignCompany = Company::factory()->create(['name' => 'Foreign Corp']);
+
+        $admin = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $rootCompany->id,
+        ]);
+
+        $this->givePermissionToAdmin($admin, 'companies.index');
+
+        $response = $this->actingAs($admin)->get(route('panel.companies.index'));
+
+        $response->assertOk()
+            ->assertViewHas('companies', function ($companies) use ($rootCompany, $childCompany, $foreignCompany) {
+                $ids = $companies->pluck('id')->all();
+
+                return in_array($rootCompany->id, $ids, true)
+                    && in_array($childCompany->id, $ids, true)
+                    && !in_array($foreignCompany->id, $ids, true);
+            });
+    }
+
+    public function test_admin_with_edit_permission_can_update_child_company_in_scope(): void
+    {
+        $rootCompany = Company::factory()->create(['name' => 'Root Group']);
+        $childCompany = Company::factory()->create([
+            'name' => 'Child Branch',
+            'parent_id' => $rootCompany->id,
+        ]);
+
+        $admin = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $rootCompany->id,
+        ]);
+
+        $this->givePermissionToAdmin($admin, 'companies.edit');
+
+        $response = $this->actingAs($admin)
+            ->put(route('panel.companies.update', $childCompany), [
+                'name' => 'Child Branch Updated',
+                'slug' => $childCompany->slug,
+                'parent_id' => $rootCompany->id,
+                'is_active' => 1,
+            ]);
+
+        $response->assertRedirect(route('panel.companies.index'));
+        $this->assertDatabaseHas('companies', [
+            'id' => $childCompany->id,
+            'name' => 'Child Branch Updated',
+        ]);
+    }
+
+    public function test_admin_with_edit_permission_cannot_update_company_outside_scope(): void
+    {
+        $adminCompany = Company::factory()->create(['name' => 'Admin Company']);
+        $foreignCompany = Company::factory()->create(['name' => 'Foreign Company']);
+
+        $admin = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $adminCompany->id,
+        ]);
+
+        $this->givePermissionToAdmin($admin, 'companies.edit');
+
+        $response = $this->actingAs($admin)
+            ->put(route('panel.companies.update', $foreignCompany), [
+                'name' => 'Hacked Name',
+                'slug' => $foreignCompany->slug,
+                'is_active' => 1,
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseHas('companies', [
+            'id' => $foreignCompany->id,
+            'name' => 'Foreign Company',
+        ]);
     }
 }
