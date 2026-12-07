@@ -35,7 +35,7 @@ Route::middleware(['auth', 'level:creator,admin'])
         Route::put('panel/tickets/{ticket}/close', [AdminController::class, 'close'])
             ->name('panel.tickets.close');
 
-        
+        Route::get('tickets', [AdminTicketController::class, 'index'])->name('tickets.index');
         Route::put('tickets/{ticket}/close', [AdminTicketController::class, 'close'])->name('tickets.close');
         Route::post('tickets/{ticket}/assign', [AdminTicketController::class, 'assign'])->name('tickets.assign');
         

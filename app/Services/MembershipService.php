@@ -7,6 +7,7 @@ use App\Models\Department;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 
 class MembershipService
 {
@@ -106,7 +107,7 @@ class MembershipService
     {
         $scope = $this->resolveCompanyScope($authUser);
         $query = Company::where('is_active', true)->orderBy('name');
-        $this->applyCompanyScopeToQuery($query, $scope);
+        $this->applyCompanyScopeToQuery($query, $scope , 'id');
 
         return $query->get();
     }
@@ -149,6 +150,19 @@ class MembershipService
             ? (int) $request->company_id
             : (int) $targetUser->company_id;
 
+        $departmentId = $request->filled('department_id')
+            ? (int) $request->department_id
+            : (int) $targetUser->department_id;
+
+        if (!$targetCompanyId || !$departmentId) {
+            throw new InvalidArgumentException('انتخاب شرکت و دپارتمان برای عضویت کاربر الزامی است.');
+        }
+
+        $department = Department::find($departmentId);
+        if (!$department || (int) $department->company_id !== $targetCompanyId) {
+            throw new InvalidArgumentException('دپارتمان انتخاب‌شده متعلق به شرکت انتخاب‌شده نیست.');
+        }
+
         $updateData = [];
 
         if ($request->filled('name') && ($authUser->hasPermission('users.edit.name') || $hasManagementOverride)) {
@@ -160,10 +174,8 @@ class MembershipService
         }
 
         if ($authUser->hasPermission('users.edit.company') || $hasManagementOverride) {
-            if ($request->has('company_id') || $request->has('department_id')) {
-                $updateData['company_id'] = $targetCompanyId;
-                $updateData['department_id'] = $request->filled('department_id') ? (int) $request->department_id : null;
-            }
+            $updateData['company_id'] = $targetCompanyId;
+            $updateData['department_id'] = $departmentId;
         }
 
         if (!empty($updateData)) {

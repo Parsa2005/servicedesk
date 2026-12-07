@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Panel;
 
 use App\Http\Controllers\Controller;
+use App\Models\Department;
 use App\Models\User;
 use App\Services\MembershipService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -59,8 +60,8 @@ class MembershipController extends Controller
         $request->validate([
             'name'          => ['sometimes', 'required', 'string', 'max:255'],
             'email'         => ['sometimes', 'required', 'email', 'unique:users,email,' . $user->id],
-            'department_id' => ['nullable', 'exists:departments,id'],
-            'company_id'    => [$canChangeCompany ? 'nullable' : 'nullable', 'exists:companies,id'],
+            'department_id' => ['required', 'exists:departments,id'],
+            'company_id'    => [$canChangeCompany ? 'required' : 'nullable', 'exists:companies,id'],
             'roles'         => ['nullable', 'array'],
             'roles.*'       => ['exists:roles,id'],
         ]);
@@ -69,15 +70,24 @@ class MembershipController extends Controller
             ? (int) $request->company_id
             : (int) $user->company_id;
 
-        if ($request->filled('company_id') && !$this->membershipService->canAccessCompany($authUser, $targetCompanyId)) {
+        if (!$targetCompanyId || !$this->membershipService->canAccessCompany($authUser, $targetCompanyId)) {
             return back()->with('error', 'شرکت انتخاب‌شده خارج از محدوده دسترسی شماست.');
+        }
+
+        $department = Department::find((int) $request->department_id);
+        if (!$department || (int) $department->company_id !== $targetCompanyId) {
+            return back()->with('error', 'دپارتمان انتخاب‌شده متعلق به شرکت انتخاب‌شده نیست.');
         }
 
         if ($request->has('roles') && $this->membershipService->hasInvalidRolesForCompany($request->roles, $targetCompanyId)) {
             return back()->with('error', 'برخی از نقش‌های انتخاب‌شده معتبر نیستند یا متعلق به این شرکت نمی‌باشند.');
         }
 
-        $this->membershipService->updateMembership($request, $authUser, $user);
+        try {
+            $this->membershipService->updateMembership($request, $authUser, $user);
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return redirect()->route('panel.membership.index')
             ->with('success', 'اطلاعات و نقش‌های سازمانی کاربر با موفقیت بروزرسانی شد.');
