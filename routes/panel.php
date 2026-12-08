@@ -31,6 +31,7 @@ Route::middleware(['auth', 'level:creator,admin'])
         Route::get('/users', [AdminController::class, 'index'])->name('users.index');
         Route::get('/users/{user}/edit', [AdminController::class, 'edit'])->name('users.edit');
         Route::put('/users/{user}', [AdminController::class, 'update'])->name('users.update');
+        Route::delete('/users/{user}', [AdminController::class, 'destroy'])->name('users.destroy');
 
         Route::put('panel/tickets/{ticket}/close', [AdminController::class, 'close'])
             ->name('panel.tickets.close');

@@ -75,6 +75,7 @@ class AdminService
 
     public function deleteUser(User $user): void
     {
+        $user->roles()->detach();
         $user->delete();
     }
 }

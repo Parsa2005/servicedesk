@@ -56,12 +56,15 @@ class AdminController extends Controller
     {
         $this->authorize('delete', $user);
 
-        if ($user->id === auth()->id()) {
+        if ((int) $user->id === (int) auth()->id()) {
             return back()->with('error', 'امکان حذف حساب کاربری خودتان وجود ندارد.');
         }
 
         $this->adminService->deleteUser($user);
 
-        return back()->with('success', 'کاربر با موفقیت حذف شد.');
+        return redirect()->route('panel.users.index')
+            ->with('success', 'کاربر با موفقیت حذف شد.');
     }
+
+    
 }
