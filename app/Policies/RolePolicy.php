@@ -7,6 +7,25 @@ use App\Models\User;
 
 class RolePolicy
 {
+    protected function isWithinAllowedCompanies(User $authUser, Role $role): bool
+    {
+        if ($authUser->isCreator()) {
+            return true;
+        }
+
+        if (!$role->company_id || !$authUser->company_id) {
+            return false;
+        }
+
+        $allowedCompanyIds = [(int) $authUser->company_id];
+
+        if ($authUser->company && method_exists($authUser->company, 'getDescendantCompanyIds')) {
+            $allowedCompanyIds = array_map('intval', $authUser->company->getDescendantCompanyIds());
+        }
+
+        return in_array((int) $role->company_id, $allowedCompanyIds, true);
+    }
+
     protected function canManageInCompany(User $authUser, Role $role, string $permission): bool
     {
         if ($authUser->isCreator()) {
@@ -17,7 +36,7 @@ class RolePolicy
             return false;
         }
 
-        return (int) $role->company_id === (int) $authUser->company_id;
+        return $this->isWithinAllowedCompanies($authUser, $role);
     }
 
     public function viewAny(User $authUser): bool
