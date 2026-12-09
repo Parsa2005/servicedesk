@@ -21,11 +21,11 @@ class SlaRequest extends FormRequest
 
     public function resolveTargetCompanyId(): ?int
     {
-        $user = $this->user();
-
-        if ($user->isCreator() && $this->filled('company_id')) {
+        if ($this->filled('company_id')) {
             return (int) $this->input('company_id');
         }
+
+        $user = $this->user();
 
         return $user->company_id ? (int) $user->company_id : null;
     }
