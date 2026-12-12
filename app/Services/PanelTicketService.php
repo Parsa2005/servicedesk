@@ -139,6 +139,7 @@ class PanelTicketService
             $path = $file->store('ticket-comment-attachments', 'public');
 
             $comment->attachments()->create([
+                'ticket_id' => $ticket->id,
                 'file_path' => $path,
                 'file_name' => $file->getClientOriginalName(),
             ]);
