@@ -1,0 +1,144 @@
+<?php
+
+namespace Tests\Feature\Services;
+
+use App\Models\Company;
+use App\Models\Role;
+use App\Models\User;
+use App\Services\AdminService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Tests\TestCase;
+
+class AdminServiceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private AdminService $service;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->service = new AdminService();
+    }
+
+    public function test_creator_can_filter_users_by_search_and_company(): void
+    {
+        $creator = User::factory()->create(['level' => 'creator']);
+        $companyA = Company::factory()->create();
+        $companyB = Company::factory()->create();
+
+        $userA = User::factory()->create([
+            'name'       => 'Ali Rezaei',
+            'email'      => 'ali.a@example.com',
+            'company_id' => $companyA->id,
+            'level'      => 'user',
+        ]);
+
+        User::factory()->create([
+            'name'       => 'Sara Mohammadi',
+            'email'      => 'sara.b@example.com',
+            'company_id' => $companyB->id,
+            'level'      => 'user',
+        ]);
+
+        $request = Request::create('/panel/users', 'GET', [
+            'search'     => 'Ali',
+            'company_id' => $companyA->id,
+        ]);
+
+        $paginator = $this->service->getFilteredUsers($request, $creator);
+
+        $this->assertCount(1, $paginator->items());
+        $this->assertEquals($userA->id, $paginator->first()->id);
+    }
+
+    public function test_regular_user_scope_is_restricted_to_own_company(): void
+    {
+        $companyA = Company::factory()->create();
+        $companyB = Company::factory()->create();
+
+        $authUser = User::factory()->create([
+            'level'      => 'user',
+            'company_id' => $companyA->id,
+        ]);
+
+        $sameCompanyUser = User::factory()->create([
+            'level'      => 'user',
+            'company_id' => $companyA->id,
+        ]);
+
+        User::factory()->create([
+            'level'      => 'user',
+            'company_id' => $companyB->id,
+        ]);
+
+        $paginator = $this->service->getFilteredUsers(Request::create('/panel/users', 'GET'), $authUser);
+        $ids = collect($paginator->items())->pluck('id')->all();
+
+        $this->assertContains($authUser->id, $ids);
+        $this->assertContains($sameCompanyUser->id, $ids);
+        $this->assertCount(2, $ids);
+    }
+
+    public function test_update_user_syncs_roles_for_admin_and_detaches_when_not_admin(): void
+    {
+        $company = Company::factory()->create();
+        $user = User::factory()->create([
+            'level'      => 'user',
+            'company_id' => $company->id,
+        ]);
+
+        $role = Role::create([
+            'company_id' => $company->id,
+            'name'       => 'پشتیبانی',
+            'slug'       => 'support-' . uniqid(),
+        ]);
+
+        $adminRequest = Request::create('/panel/users/' . $user->id, 'PUT', [
+            'level' => 'admin',
+            'roles' => [$role->id],
+        ]);
+
+        $this->service->updateUser($adminRequest, $user);
+        $user->refresh();
+
+        $this->assertEquals('admin', $user->level);
+        $this->assertTrue($user->roles()->where('roles.id', $role->id)->exists());
+
+        $downgradeRequest = Request::create('/panel/users/' . $user->id, 'PUT', [
+            'level' => 'user',
+        ]);
+
+        $this->service->updateUser($downgradeRequest, $user);
+        $user->refresh();
+
+        $this->assertEquals('user', $user->level);
+        $this->assertCount(0, $user->roles);
+    }
+
+    public function test_delete_user_detaches_roles_and_deletes_record(): void
+    {
+        $company = Company::factory()->create();
+        $user = User::factory()->create([
+            'level'      => 'admin',
+            'company_id' => $company->id,
+        ]);
+
+        $role = Role::create([
+            'company_id' => $company->id,
+            'name'       => 'اپراتور',
+            'slug'       => 'operator-' . uniqid(),
+        ]);
+
+        $user->roles()->attach($role->id);
+
+        $this->service->deleteUser($user);
+
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertDatabaseMissing('role_user', [
+            'user_id' => $user->id,
+            'role_id' => $role->id,
+        ]);
+    }
+}
