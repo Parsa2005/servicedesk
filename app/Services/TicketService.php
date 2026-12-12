@@ -106,6 +106,8 @@ class TicketService
             'message' => $message,
         ]);
 
+        $previousAssigneeId = $ticket->assigned_to;
+
         if ($request->filled('assigned_to')) {
             $ticket->update(['assigned_to' => $request->assigned_to]);
         }
@@ -131,13 +133,12 @@ class TicketService
             $ticket->user->notify(new TicketNotification($ticket, 'کاربر ' . $authUser->name . ' به تیکت شما پاسخ داد.'));
         }
 
-        if ($newAssigneeId && $newAssigneeId != $ticket->getOriginal('assigned_to') && $newAssigneeId != $authUser->id) {
+        if ($newAssigneeId && $newAssigneeId != $previousAssigneeId && $newAssigneeId != $authUser->id) {
             $newAssigneeUser = User::find($newAssigneeId);
             if ($newAssigneeUser) {
                 $newAssigneeUser->notify(new TicketNotification($ticket, 'تیکت "' . $ticket->subject . '" به شما ارجاع داده شد.'));
             }
         }
-
         return [$ticket, $comment];
     }
 

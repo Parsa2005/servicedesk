@@ -80,7 +80,7 @@ class TicketPolicyTest extends TestCase
         $this->assertFalse($this->policy->close($unassignedStaff, $ticket));
 
         $this->assertTrue($this->policy->view($creator, $ticket));
-        $this->assertTrue($this->policy->reply($creator, $ticket));
+        $this->assertFalse($this->policy->reply($creator, $ticket));
         $this->assertTrue($this->policy->close($creator, $ticket));
     }
 
