@@ -9,6 +9,10 @@ class TicketPolicy
 {
     protected function isRelatedCompany(User $user, Ticket $ticket): bool
     {
+        if (is_null($ticket->company_id) && !$user->isCreator()) {
+            return false;
+        }
+
         if ($user->isCreator()) {
             return true;
         }
@@ -39,8 +43,12 @@ class TicketPolicy
             return true;
         }
 
-        if ($ticket->user_id === $user->id || $ticket->assigned_to === $user->id) {
+        if ((int) $ticket->user_id === (int) $user->id || (int) $ticket->assigned_to === (int) $user->id) {
             return true;
+        }
+
+        if (is_null($ticket->company_id)) {
+            return false;
         }
 
         return $this->isRelatedCompany($user, $ticket);
@@ -53,7 +61,7 @@ class TicketPolicy
 
     public function update(User $user, Ticket $ticket): bool
     {
-        if ($ticket->user_id !== $user->id && $ticket->assigned_to !== $user->id) {
+        if ((int) $ticket->user_id !== (int) $user->id && (int) $ticket->assigned_to !== (int) $user->id) {
             return false;
         }
 
@@ -66,8 +74,12 @@ class TicketPolicy
             return false;
         }
 
-        if ($ticket->user_id === $user->id || $ticket->assigned_to === $user->id) {
+        if ((int) $ticket->user_id === (int) $user->id || (int) $ticket->assigned_to === (int) $user->id) {
             return true;
+        }
+
+        if (is_null($ticket->company_id)) {
+            return false;
         }
 
         return $user->isCreator()
@@ -77,8 +89,12 @@ class TicketPolicy
 
     public function close(User $user, Ticket $ticket): bool
     {
-        if ($ticket->user_id === $user->id) {
+        if ((int) $ticket->user_id === (int) $user->id) {
             return true;
+        }
+
+        if (is_null($ticket->company_id) && !$user->isCreator()) {
+            return false;
         }
 
         $hasManagePermission = $user->isCreator()

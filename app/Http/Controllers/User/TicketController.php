@@ -40,13 +40,17 @@ class TicketController extends Controller
 
         $query = Ticket::with(['category', 'department', 'company', 'targetCompany', 'assigned', 'user'])
             ->where(function ($q) use ($user, $allowedCompanyIds) {
+                $q->where('user_id', $user->id)
+                    ->orWhere('assigned_to', $user->id);
+
                 if (!empty($allowedCompanyIds)) {
-                    $q->whereIn('company_id', $allowedCompanyIds)
-                        ->orWhereIn('target_company_id', $allowedCompanyIds)
-                        ->orWhere('assigned_to', $user->id);
-                } else {
-                    $q->where('user_id', $user->id)
-                        ->orWhere('assigned_to', $user->id);
+                    $q->orWhere(function ($companyQuery) use ($allowedCompanyIds) {
+                        $companyQuery->whereNotNull('company_id')
+                            ->where(function ($sub) use ($allowedCompanyIds) {
+                                $sub->whereIn('company_id', $allowedCompanyIds)
+                                    ->orWhereIn('target_company_id', $allowedCompanyIds);
+                            });
+                    });
                 }
             });
 
