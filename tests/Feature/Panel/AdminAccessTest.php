@@ -241,4 +241,92 @@ class AdminAccessTest extends TestCase
             'id' => $admin->id,
         ]);
     }
+
+    public function test_update_user_fails_with_invalid_level_or_nonexistent_role(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+
+        $company = Company::factory()->create();
+        $targetUser = User::factory()->create([
+            'level' => 'user',
+            'company_id' => $company->id,
+        ]);
+
+        // level='creator' در قوانین مجاز نیست (فقط user یا admin) و نقش 999999 وجود ندارد
+        $response = $this->actingAs($creator)
+            ->put(route('panel.users.update', $targetUser), [
+                'level' => 'creator',
+                'roles' => [999999],
+            ]);
+
+        $response->assertSessionHasErrors(['level', 'roles.0']);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $targetUser->id,
+            'level' => 'user',
+        ]);
+    }
+
+    public function test_update_user_fails_when_level_is_missing_or_roles_is_not_array(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+
+        $targetUser = User::factory()->create([
+            'level' => 'user',
+        ]);
+
+        $response = $this->actingAs($creator)
+            ->put(route('panel.users.update', $targetUser), [
+                'roles' => 'invalid-string',
+            ]);
+
+        $response->assertSessionHasErrors(['level', 'roles']);
+    }
+
+    public function test_creator_can_view_edit_page_and_delete_other_user(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+
+        $targetUser = User::factory()->create([
+            'level' => 'user',
+        ]);
+
+        $this->actingAs($creator)
+            ->get(route('panel.users.edit', $targetUser))
+            ->assertOk()
+            ->assertViewIs('panel.users.edit');
+
+        $this->actingAs($creator)
+            ->delete(route('panel.users.destroy', $targetUser))
+            ->assertRedirect(route('panel.users.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('users', [
+            'id' => $targetUser->id,
+        ]);
+    }
+
+    public function test_admin_without_edit_permission_cannot_view_edit_page(): void
+    {
+        $company = Company::factory()->create();
+        $admin = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $company->id,
+        ]);
+
+        $targetUser = User::factory()->create([
+            'level' => 'user',
+            'company_id' => $company->id,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('panel.users.edit', $targetUser))
+            ->assertForbidden();
+    }
 }
