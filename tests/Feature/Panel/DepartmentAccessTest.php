@@ -303,4 +303,108 @@ class DepartmentAccessTest extends TestCase
                     && !in_array($foreignDepartment->id, $ids, true);
             });
     }
+
+    public function test_department_creation_fails_with_missing_or_invalid_company(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+
+        $response = $this->actingAs($creator)
+            ->post(route('panel.departments.store'), [
+                'company_id' => 999999,
+                'name' => '',
+            ]);
+
+        $response->assertSessionHasErrors(['company_id', 'name']);
+        $this->assertDatabaseCount('departments', 0);
+    }
+
+    public function test_admin_cannot_create_department_for_another_company(): void
+    {
+        $ownCompany = Company::factory()->create();
+        $otherCompany = Company::factory()->create();
+
+        $admin = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $ownCompany->id,
+        ]);
+
+        $this->attachRoleWithPermission($admin, 'dept-admin', 'departments.create');
+
+        $response = $this->actingAs($admin)
+            ->post(route('panel.departments.store'), [
+                'company_id' => $otherCompany->id,
+                'name' => 'Unauthorized Dept',
+            ]);
+
+        $response->assertSessionHasErrors(['company_id']);
+        $this->assertDatabaseMissing('departments', [
+            'name' => 'Unauthorized Dept',
+        ]);
+    }
+
+    public function test_company_manager_cannot_create_department_outside_descendants(): void
+    {
+        $parentCompany = Company::factory()->create();
+        $foreignCompany = Company::factory()->create();
+
+        $manager = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $parentCompany->id,
+        ]);
+
+        $this->attachRoleWithPermission($manager, 'company-manager', 'departments.create');
+
+        $response = $this->actingAs($manager)
+            ->post(route('panel.departments.store'), [
+                'company_id' => $foreignCompany->id,
+                'name' => 'Outside Scope Dept',
+            ]);
+
+        $response->assertSessionHasErrors(['company_id']);
+        $this->assertDatabaseMissing('departments', [
+            'name' => 'Outside Scope Dept',
+        ]);
+    }
+
+    public function test_department_creation_auto_generates_slug_when_omitted(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+
+        $company = Company::factory()->create();
+
+        $response = $this->actingAs($creator)
+            ->post(route('panel.departments.store'), [
+                'company_id' => $company->id,
+                'name' => 'Customer Success Team',
+            ]);
+
+        $response->assertRedirect(route('panel.departments.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('departments', [
+            'company_id' => $company->id,
+            'name' => 'Customer Success Team',
+            'slug' => 'customer-success-team',
+        ]);
+    }
+
+    public function test_admin_without_permission_cannot_store_department(): void
+    {
+        $company = Company::factory()->create();
+        $admin = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $company->id,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('panel.departments.store'), [
+                'company_id' => $company->id,
+                'name' => 'Blocked Dept',
+            ])
+            ->assertForbidden();
+    }
 }

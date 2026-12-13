@@ -236,4 +236,106 @@ class CompanyAccessTest extends TestCase
             'name' => 'Foreign Company',
         ]);
     }
+
+    public function test_creator_can_view_create_and_edit_pages(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+
+        $company = Company::factory()->create();
+
+        $this->actingAs($creator)
+            ->get(route('panel.companies.create'))
+            ->assertOk()
+            ->assertViewIs('panel.companies.create');
+
+        $this->actingAs($creator)
+            ->get(route('panel.companies.edit', $company))
+            ->assertOk()
+            ->assertViewIs('panel.companies.edit');
+    }
+
+    public function test_admin_without_permission_cannot_access_create_or_store(): void
+    {
+        $admin = User::factory()->create([
+            'level' => 'admin',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('panel.companies.create'))
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->post(route('panel.companies.store'), [
+                'name' => 'Blocked Company',
+                'is_active' => 1,
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('companies', [
+            'name' => 'Blocked Company',
+        ]);
+    }
+
+    public function test_company_store_and_update_validate_unique_and_parent_rules(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+
+        $existing = Company::factory()->create([
+            'name' => 'Alpha Corp',
+            'slug' => 'alpha-corp',
+        ]);
+
+        $target = Company::factory()->create([
+            'name' => 'Beta Corp',
+            'slug' => 'beta-corp',
+        ]);
+
+        $this->actingAs($creator)
+            ->post(route('panel.companies.store'), [
+                'name' => 'Alpha Corp',
+                'slug' => 'alpha-corp',
+                'parent_id' => 999999,
+            ])
+            ->assertSessionHasErrors(['name', 'slug', 'parent_id']);
+
+        $this->actingAs($creator)
+            ->put(route('panel.companies.update', $target), [
+                'name' => $target->name,
+                'slug' => $target->slug,
+                'parent_id' => $target->id,
+            ])
+            ->assertSessionHasErrors(['parent_id']);
+
+        $this->assertDatabaseMissing('companies', [
+            'slug' => 'alpha-corp-2',
+        ]);
+        $this->assertDatabaseHas('companies', [
+            'id' => $existing->id,
+        ]);
+    }
+
+    public function test_company_creation_auto_generates_slug_and_casts_is_active(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+
+        $response = $this->actingAs($creator)
+            ->post(route('panel.companies.store'), [
+                'name' => 'Cloud Core Systems',
+            ]);
+
+        $response->assertRedirect(route('panel.companies.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('companies', [
+            'name' => 'Cloud Core Systems',
+            'slug' => 'cloud-core-systems',
+            'is_active' => 0,
+        ]);
+    }
 }

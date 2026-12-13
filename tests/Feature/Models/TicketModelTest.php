@@ -30,7 +30,7 @@ class TicketModelTest extends TestCase
             'slug'       => 'tech-' . uniqid(),
         ]);
         $owner = User::factory()->create(['company_id' => $company->id]);
-        $assignee = User::factory()->create(['company_id' => $targetCompany->id]);
+        $assigned = User::factory()->create(['company_id' => $targetCompany->id]);
 
         $ticket = Ticket::create([
             'company_id'        => $company->id,
@@ -38,7 +38,7 @@ class TicketModelTest extends TestCase
             'department_id'     => $department->id,
             'category_id'       => $category->id,
             'user_id'           => $owner->id,
-            'assigned_to'       => $assignee->id,
+            'assigned_to'       => $assigned->id,
             'subject'           => 'تیکت نمونه',
             'description'       => 'شرح تیکت',
             'priority'          => 'high',
@@ -53,7 +53,7 @@ class TicketModelTest extends TestCase
         $this->assertTrue($ticket->department->is($department));
         $this->assertTrue($ticket->category->is($category));
         $this->assertTrue($ticket->user->is($owner));
-        $this->assertTrue($ticket->assigned->is($assignee));
+        $this->assertTrue($ticket->assigned->is($assigned));
 
         $attachment = Attachment::create([
             'ticket_id' => $ticket->id,

@@ -195,4 +195,115 @@ class SlaAccessTest extends TestCase
             'hours'      => 2,
         ]);
     }
+
+    public function test_sla_priority_order_rejects_high_gt_normal_and_normal_gt_low(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+        $company = Company::factory()->create();
+
+        // high (60h) > normal (48h)
+        $highOverNormal = $this->validSlaPayload([
+            'company_id' => $company->id,
+            'slas' => [
+                'critical' => ['value' => 2, 'unit' => 'hour'],
+                'high'     => ['value' => 60, 'unit' => 'hour'],
+                'normal'   => ['value' => 2, 'unit' => 'day'], // 48h
+                'low'      => ['value' => 5, 'unit' => 'day'], // 120h
+            ],
+        ]);
+
+        $this->actingAs($creator)
+            ->put(route('panel.slas.update'), $highOverNormal)
+            ->assertSessionHasErrors('slas.high.value');
+
+        // normal (96h) > low (72h)
+        $normalOverLow = $this->validSlaPayload([
+            'company_id' => $company->id,
+            'slas' => [
+                'critical' => ['value' => 2, 'unit' => 'hour'],
+                'high'     => ['value' => 12, 'unit' => 'hour'],
+                'normal'   => ['value' => 4, 'unit' => 'day'], // 96h
+                'low'      => ['value' => 3, 'unit' => 'day'], // 72h
+            ],
+        ]);
+
+        $this->actingAs($creator)
+            ->put(route('panel.slas.update'), $normalOverLow)
+            ->assertSessionHasErrors('slas.normal.value');
+
+        $this->assertDatabaseCount('slas', 0);
+    }
+
+    public function test_sla_update_fails_with_invalid_values_units_or_company(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+
+        $response = $this->actingAs($creator)
+            ->put(route('panel.slas.update'), [
+                'company_id' => 999999,
+                'slas' => [
+                    'critical' => ['value' => 0, 'unit' => 'hour'],
+                    'high'     => ['value' => 5, 'unit' => 'minute'],
+                    'normal'   => ['value' => 24, 'unit' => 'hour'],
+                    'low'      => ['value' => 48, 'unit' => 'hour'],
+                ],
+            ]);
+
+        $response->assertSessionHasErrors([
+            'company_id',
+            'slas.critical.value',
+            'slas.high.unit',
+        ]);
+        $this->assertDatabaseCount('slas', 0);
+    }
+
+    public function test_user_without_company_and_without_company_id_is_forbidden_on_update(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+            'company_id' => null,
+        ]);
+
+        $response = $this->actingAs($creator)
+            ->put(route('panel.slas.update'), $this->validSlaPayload());
+
+        $response->assertForbidden();
+    }
+
+    public function test_slas_index_redirects_to_dashboard_when_no_company_in_scope(): void
+    {
+        $manager = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => null,
+        ]);
+        $this->attachCompanyManagerRole($manager);
+
+        $response = $this->actingAs($manager)->get(route('panel.slas.index'));
+
+        $response->assertRedirect(route('panel.menu'))
+            ->assertSessionHas('error');
+    }
+
+    public function test_slas_index_falls_back_to_first_allowed_company_when_foreign_id_passed(): void
+    {
+        $creator = User::factory()->create([
+            'level' => 'creator',
+        ]);
+
+        $firstCompany = Company::factory()->create(['name' => 'Alpha Company']);
+        $secondCompany = Company::factory()->create(['name' => 'Beta Company']);
+
+        $response = $this->actingAs($creator)
+            ->get(route('panel.slas.index', ['company_id' => 999999]));
+
+        $response->assertOk()
+            ->assertViewIs('panel.slas.index')
+            ->assertViewHas('selectedCompany', function ($selected) use ($firstCompany, $secondCompany) {
+                return in_array($selected->id, [$firstCompany->id, $secondCompany->id], true);
+            });
+    }
 }
