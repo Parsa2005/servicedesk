@@ -13,9 +13,9 @@ class SlaReminderService
 
     public function sendInitialReminder(Ticket $ticket): void
     {
-        $assignee = $this->resolveAssignee($ticket);
+        $assigned = $this->resolveAssignee($ticket);
 
-        if (!$assignee || !$ticket->sla_due_at) {
+        if (!$assigned || !$ticket->sla_due_at) {
             return;
         }
 
@@ -33,13 +33,13 @@ class SlaReminderService
         $ticket->update([
             'sla_started_at'         => $ticket->sla_started_at ?? $startAt,
             'last_sla_reminder_step' => 0,
-            'sla_reminder_user_id'   => $assignee->id,
+            'sla_reminder_user_id'   => $assigned->id,
             'last_sla_reminder_at'   => $now,
         ]);
 
         $message = "تیکت #{$ticket->id} ({$ticket->subject}) به شما ارجاع شد؛ {$formattedTime} مهلت پاسخگویی دارید.";
 
-        $assignee->notify(new TicketNotification($ticket, $message));
+        $assigned->notify(new TicketNotification($ticket, $message));
     }
 
     public function processDueReminders(): int
@@ -53,15 +53,15 @@ class SlaReminderService
             ->get();
 
         foreach ($tickets as $ticket) {
-            $assignee = $this->resolveAssignee($ticket);
-            if (!$assignee) {
+            $assigned = $this->resolveAssignee($ticket);
+            if (!$assigned) {
                 continue;
             }
 
-            if ((int) $ticket->sla_reminder_user_id !== (int) $assignee->id) {
+            if ((int) $ticket->sla_reminder_user_id !== (int) $assigned->id) {
                 $ticket->update([
                     'last_sla_reminder_step' => -1,
-                    'sla_reminder_user_id'   => $assignee->id,
+                    'sla_reminder_user_id'   => $assigned->id,
                     'last_sla_reminder_at'   => null,
                 ]);
                 $ticket->refresh();
@@ -72,7 +72,7 @@ class SlaReminderService
                 continue;
             }
 
-            if ($this->hasAssigneeRepliedAfterLastReminder($ticket, $assignee->id)) {
+            if ($this->hasAssigneeRepliedAfterLastReminder($ticket, $assigned->id)) {
                 continue;
             }
 
@@ -105,13 +105,13 @@ class SlaReminderService
                 $ticket->update([
                     'sla_started_at'         => $ticket->sla_started_at ?? $startAt,
                     'last_sla_reminder_step' => $nextStep,
-                    'sla_reminder_user_id'   => $assignee->id,
+                    'sla_reminder_user_id'   => $assigned->id,
                     'last_sla_reminder_at'   => $now,
                 ]);
 
                 $message = "یادآوری مهلت پاسخگویی به تیکت #{$ticket->id} ({$ticket->subject}): {$formattedElapsed} از شروع مهلت گذشته و {$formattedRemaining} باقی مانده است.";
 
-                $assignee->notify(new TicketNotification($ticket, $message));
+                $assigned->notify(new TicketNotification($ticket, $message));
 
                 $sentCount++;
             }
@@ -134,7 +134,7 @@ class SlaReminderService
         return Carbon::parse($ticket->created_at);
     }
 
-    protected function hasAssigneeRepliedAfterLastReminder(Ticket $ticket, int $assigneeId): bool
+    protected function hasAssigneeRepliedAfterLastReminder(Ticket $ticket, int $assignedId): bool
     {
         if ($ticket->last_sla_reminder_step < 0 || !$ticket->last_sla_reminder_at) {
             return false;
@@ -147,7 +147,7 @@ class SlaReminderService
         $lastReminderAt = Carbon::parse($ticket->last_sla_reminder_at);
 
         return $ticket->comments
-            ->where('user_id', $assigneeId)
+            ->where('user_id', $assignedId)
             ->where('is_internal', false)
             ->filter(fn ($comment) => Carbon::parse($comment->created_at)->greaterThan($lastReminderAt))
             ->isNotEmpty();

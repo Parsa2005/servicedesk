@@ -131,7 +131,7 @@ class TicketServiceTest extends TestCase
         Carbon::setTestNow();
     }
 
-    public function test_add_comment_updates_assignee_status_and_sends_notifications(): void
+    public function test_add_comment_updates_assigned_status_and_sends_notifications(): void
     {
         Notification::fake();
         Storage::fake('local');

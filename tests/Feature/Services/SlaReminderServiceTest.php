@@ -26,7 +26,7 @@ class SlaReminderServiceTest extends TestCase
         $this->service = new SlaReminderService();
     }
 
-    private function makeTicket(Company $company, User $author, User $assignee, Carbon $start, Carbon $due): Ticket
+    private function makeTicket(Company $company, User $author, User $assigned, Carbon $start, Carbon $due): Ticket
     {
         $department = Department::create([
             'company_id' => $company->id,
@@ -45,7 +45,7 @@ class SlaReminderServiceTest extends TestCase
             'department_id'          => $department->id,
             'category_id'            => $category->id,
             'user_id'                => $author->id,
-            'assigned_to'            => $assignee->id,
+            'assigned_to'            => $assigned->id,
             'subject'                => 'تیکت SLA',
             'description'            => 'شرح تیکت',
             'priority'               => 'high',
@@ -58,7 +58,7 @@ class SlaReminderServiceTest extends TestCase
         ]);
     }
 
-    public function test_send_initial_reminder_updates_tracking_fields_and_notifies_assignee(): void
+    public function test_send_initial_reminder_updates_tracking_fields_and_notifies_assigned(): void
     {
         Notification::fake();
 
@@ -67,23 +67,23 @@ class SlaReminderServiceTest extends TestCase
 
         $company = Company::factory()->create();
         $author = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
-        $assignee = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
+        $assigned = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
 
-        $ticket = $this->makeTicket($company, $author, $assignee, $now, $now->copy()->addHours(2));
+        $ticket = $this->makeTicket($company, $author, $assigned, $now, $now->copy()->addHours(2));
 
         $this->service->sendInitialReminder($ticket);
 
         $ticket->refresh();
         $this->assertEquals(0, (int) $ticket->last_sla_reminder_step);
-        $this->assertEquals((int) $assignee->id, (int) $ticket->sla_reminder_user_id);
+        $this->assertEquals((int) $assigned->id, (int) $ticket->sla_reminder_user_id);
         $this->assertNotNull($ticket->last_sla_reminder_at);
 
-        Notification::assertSentTo($assignee, TicketNotification::class);
+        Notification::assertSentTo($assigned, TicketNotification::class);
 
         Carbon::setTestNow();
     }
 
-    public function test_process_due_reminders_resets_when_assignee_changes_and_skips_after_assignee_reply(): void
+    public function test_process_due_reminders_resets_when_assigned_changes_and_skips_after_assigned_reply(): void
     {
         Notification::fake();
 

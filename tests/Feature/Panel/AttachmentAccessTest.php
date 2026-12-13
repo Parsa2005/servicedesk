@@ -90,20 +90,20 @@ class AttachmentAccessTest extends TestCase
     {
         $company = Company::factory()->create();
         $owner = User::factory()->create(['company_id' => $company->id]);
-        $assignee = User::factory()->create([
+        $assigned = User::factory()->create([
             'level' => 'admin',
             'company_id' => $company->id,
         ]);
 
         $ticket = Ticket::factory()->create([
             'user_id' => $owner->id,
-            'assigned_to' => $assignee->id,
+            'assigned_to' => $assigned->id,
             'company_id' => $company->id,
         ]);
 
         $attachment = $this->createAttachmentWithFile($ticket, 'assigned-file.pdf');
 
-        $response = $this->actingAs($assignee)
+        $response = $this->actingAs($assigned)
             ->get(route('ticket.attachments.download', $attachment));
 
         $response->assertOk();
@@ -114,7 +114,7 @@ class AttachmentAccessTest extends TestCase
     {
         $company = Company::factory()->create();
         $owner = User::factory()->create(['company_id' => $company->id]);
-        $assignee = User::factory()->create(['company_id' => $company->id]);
+        $assigned = User::factory()->create(['company_id' => $company->id]);
         $otherColleague = User::factory()->create([
             'level' => 'admin',
             'company_id' => $company->id,
@@ -123,7 +123,7 @@ class AttachmentAccessTest extends TestCase
 
         $ticket = Ticket::factory()->create([
             'user_id' => $owner->id,
-            'assigned_to' => $assignee->id,
+            'assigned_to' => $assigned->id,
             'company_id' => $company->id,
         ]);
 
