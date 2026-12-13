@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Company;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 
@@ -11,7 +12,7 @@ class CompanyRequest extends FormRequest
     {
         // بررسی مجوز بر اساس متد درخواست (ایجاد یا ویرایش)
         if ($this->isMethod('post')) {
-            return $this->user()->can('create', \App\Models\Company::class);
+            return $this->user()->can('create', Company::class);
         }
 
         return $this->user()->can('update', $this->route('company'));

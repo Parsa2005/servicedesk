@@ -32,7 +32,7 @@ class SlaController extends Controller
         }
 
         if ($companies->isEmpty()) {
-            return redirect()->route('panel.dashboard')
+            return redirect()->route('panel.menu')
                 ->with('error', 'شرکتی در محدوده دسترسی شما برای تنظیم SLA یافت نشد.');
         }
 
