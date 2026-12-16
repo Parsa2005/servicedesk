@@ -7,6 +7,15 @@ use App\Models\User;
 
 class PanelTicketPolicy
 {
+    public function before(User $user, string $ability): ?bool
+    {
+        if ($user->level === 'creator') {
+            return true;
+        }
+
+        return null;
+    }
+
     protected function canAccessTicket(User $user, Ticket $ticket): bool
     {
         if ($user->level === 'creator') {
@@ -26,8 +35,11 @@ class PanelTicketPolicy
 
     public function viewAny(User $user): bool
     {
-        return $user->level === 'creator'
-            || $user->roles()->where('slug', 'company-manager')->exists()
+        if ($user->level === 'creator') {
+            return true;
+        }
+
+        return $user->roles()->where('slug', 'company-manager')->exists()
             || $user->hasPermission('tickets.index')
             || $user->hasPermission('tickets.view')
             || $user->hasPermission('tickets.manage');
@@ -39,7 +51,7 @@ class PanelTicketPolicy
             return true;
         }
 
-        if (!$this->canAccessTicket($user, $ticket)) {
+        if (! $this->canAccessTicket($user, $ticket)) {
             return false;
         }
 
@@ -50,7 +62,7 @@ class PanelTicketPolicy
             return true;
         }
 
-        if ($user->department_id && $ticket->department_id !== $user->department_id && !$user->hasPermission('tickets.view-all')) {
+        if ($user->department_id && $ticket->department_id !== $user->department_id && ! $user->hasPermission('tickets.view-all')) {
             return false;
         }
 
@@ -63,7 +75,8 @@ class PanelTicketPolicy
             return true;
         }
 
-        if (!$this->canAccessTicket($user, $ticket)) {
+
+        if (! $this->canAccessTicket($user, $ticket)) {
             return false;
         }
 
@@ -75,19 +88,26 @@ class PanelTicketPolicy
 
     public function manage(User $user, Ticket $ticket): bool
     {
+        if ($user->level === 'creator') {
+            return true;
+        }
+
         return $this->canAccessTicket($user, $ticket);
     }
 
     public function close(User $user, Ticket $ticket): bool
     {
-        if (!$this->manage($user, $ticket)) {
+        if ($user->level === 'creator') {
+            return true;
+        }
+
+        if (! $this->manage($user, $ticket)) {
             return false;
         }
 
         $isAuthor = ($ticket->user_id === $user->id);
         $isManager = $user->roles()->where('slug', 'company-manager')->exists();
-        $hasManagePermission = ($user->level === 'creator'
-            || $isManager
+        $hasManagePermission = ($isManager
             || $user->hasPermission('tickets.manage')
             || $user->hasPermission('tickets.close')
             || $ticket->department_id === $user->department_id);
@@ -97,14 +117,17 @@ class PanelTicketPolicy
 
     public function delete(User $user, Ticket $ticket): bool
     {
-        if (!$this->manage($user, $ticket)) {
+        if ($user->level === 'creator') {
+            return true;
+        }
+        
+        if (! $this->manage($user, $ticket)) {
             return false;
         }
 
         $isManager = $user->roles()->where('slug', 'company-manager')->exists();
 
-        return $user->level === 'creator'
-            || $isManager
+        return $isManager
             || $user->hasPermission('tickets.delete')
             || $user->hasPermission('tickets.manage');
     }
