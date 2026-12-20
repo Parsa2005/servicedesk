@@ -15,7 +15,7 @@ class AttachmentModelTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_attachment_uses_ticket_attachments_table_and_belongs_to_ticket(): void
+    private function createAttachmentWithTicket(): array
     {
         $company = Company::factory()->create();
         $department = Department::create([
@@ -48,7 +48,20 @@ class AttachmentModelTest extends TestCase
             'file_name' => 'test-file.pdf',
         ]);
 
+        return compact('ticket', 'attachment');
+    }
+
+    public function test_attachment_uses_ticket_attachments_table(): void
+    {
+        ['attachment' => $attachment] = $this->createAttachmentWithTicket();
+
         $this->assertSame('ticket_attachments', $attachment->getTable());
+    }
+
+    public function test_attachment_belongs_to_ticket(): void
+    {
+        ['ticket' => $ticket, 'attachment' => $attachment] = $this->createAttachmentWithTicket();
+
         $this->assertTrue($attachment->ticket->is($ticket));
     }
 }

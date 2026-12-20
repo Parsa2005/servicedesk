@@ -14,7 +14,7 @@ class TicketCategoryModelTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_ticket_category_company_and_tickets_relationships(): void
+    private function createCategoryWithTicket(): array
     {
         $company = Company::factory()->create();
         $department = Department::create([
@@ -42,7 +42,20 @@ class TicketCategoryModelTest extends TestCase
             'status'            => 'open',
         ]);
 
+        return compact('company', 'category', 'ticket');
+    }
+
+    public function test_ticket_category_belongs_to_company(): void
+    {
+        ['company' => $company, 'category' => $category] = $this->createCategoryWithTicket();
+
         $this->assertTrue($category->company->is($company));
+    }
+
+    public function test_ticket_category_has_many_tickets(): void
+    {
+        ['category' => $category, 'ticket' => $ticket] = $this->createCategoryWithTicket();
+
         $this->assertTrue($category->tickets->contains('id', $ticket->id));
     }
 }

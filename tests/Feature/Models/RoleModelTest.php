@@ -13,7 +13,7 @@ class RoleModelTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_role_uses_uuid_and_resolves_company_permissions_and_users(): void
+    private function createRoleGraph(): array
     {
         $company = Company::factory()->create();
         $permission = Permission::create([
@@ -31,9 +31,34 @@ class RoleModelTest extends TestCase
         $role->permissions()->attach($permission->id);
         $role->users()->attach($user->id);
 
+        return compact('company', 'permission', 'user', 'role');
+    }
+
+    public function test_role_generates_non_empty_id(): void
+    {
+        ['role' => $role] = $this->createRoleGraph();
+
         $this->assertNotEmpty($role->id);
+    }
+
+    public function test_role_belongs_to_company(): void
+    {
+        ['company' => $company, 'role' => $role] = $this->createRoleGraph();
+
         $this->assertTrue($role->company->is($company));
+    }
+
+    public function test_role_belongs_to_many_permissions(): void
+    {
+        ['permission' => $permission, 'role' => $role] = $this->createRoleGraph();
+
         $this->assertTrue($role->permissions->contains('id', $permission->id));
+    }
+
+    public function test_role_belongs_to_many_users(): void
+    {
+        ['user' => $user, 'role' => $role] = $this->createRoleGraph();
+
         $this->assertTrue($role->users->contains('id', $user->id));
     }
 }

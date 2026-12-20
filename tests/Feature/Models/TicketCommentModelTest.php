@@ -16,7 +16,7 @@ class TicketCommentModelTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_ticket_comment_table_relationships_and_attachments(): void
+    private function createCommentGraph(): array
     {
         $company = Company::factory()->create();
         $department = Department::create([
@@ -58,9 +58,34 @@ class TicketCommentModelTest extends TestCase
             'file_name'         => 'comment.png',
         ]);
 
+        return compact('ticket', 'commenter', 'comment', 'attachment');
+    }
+
+    public function test_ticket_comment_uses_ticket_comments_table(): void
+    {
+        ['comment' => $comment] = $this->createCommentGraph();
+
         $this->assertSame('ticket_comments', $comment->getTable());
+    }
+
+    public function test_ticket_comment_belongs_to_ticket(): void
+    {
+        ['ticket' => $ticket, 'comment' => $comment] = $this->createCommentGraph();
+
         $this->assertTrue($comment->ticket->is($ticket));
+    }
+
+    public function test_ticket_comment_belongs_to_user(): void
+    {
+        ['commenter' => $commenter, 'comment' => $comment] = $this->createCommentGraph();
+
         $this->assertTrue($comment->user->is($commenter));
+    }
+
+    public function test_ticket_comment_has_many_attachments(): void
+    {
+        ['comment' => $comment, 'attachment' => $attachment] = $this->createCommentGraph();
+
         $this->assertTrue($comment->attachments->contains('id', $attachment->id));
     }
 }

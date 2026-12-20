@@ -15,7 +15,7 @@ class TicketModelTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_ticket_generates_tracking_code_and_resolves_relationships(): void
+    private function createTicketGraph(): array
     {
         $company = Company::factory()->create();
         $targetCompany = Company::factory()->create();
@@ -45,15 +45,38 @@ class TicketModelTest extends TestCase
             'status'            => 'open',
         ]);
 
+        return compact('company', 'targetCompany', 'department', 'category', 'owner', 'assigned', 'ticket');
+    }
+
+    public function test_ticket_generates_tracking_code_in_expected_format(): void
+    {
+        ['ticket' => $ticket] = $this->createTicketGraph();
+
         $this->assertNotNull($ticket->tracking_code);
         $this->assertMatchesRegularExpression('/^TICK-[A-Z0-9]{8}$/', $ticket->tracking_code);
+    }
+
+    public function test_ticket_resolves_company_and_department_relationships(): void
+    {
+        ['company' => $company, 'targetCompany' => $targetCompany, 'department' => $department, 'ticket' => $ticket] = $this->createTicketGraph();
 
         $this->assertTrue($ticket->company->is($company));
         $this->assertTrue($ticket->targetCompany->is($targetCompany));
         $this->assertTrue($ticket->department->is($department));
+    }
+
+    public function test_ticket_resolves_category_and_user_relationships(): void
+    {
+        ['category' => $category, 'owner' => $owner, 'assigned' => $assigned, 'ticket' => $ticket] = $this->createTicketGraph();
+
         $this->assertTrue($ticket->category->is($category));
         $this->assertTrue($ticket->user->is($owner));
         $this->assertTrue($ticket->assigned->is($assigned));
+    }
+
+    public function test_ticket_has_many_attachments(): void
+    {
+        ['ticket' => $ticket] = $this->createTicketGraph();
 
         $attachment = Attachment::create([
             'ticket_id' => $ticket->id,
@@ -64,49 +87,45 @@ class TicketModelTest extends TestCase
         $this->assertTrue($ticket->attachments->contains('id', $attachment->id));
     }
 
-    public function test_can_be_edited_by_respects_owner_and_replies_from_others(): void
+    public function test_can_be_edited_by_owner_when_no_comments_exist(): void
     {
-        $company = Company::factory()->create();
-        $department = Department::create([
-            'company_id' => $company->id,
-            'name'       => 'پشتیبانی',
-            'slug'       => 'support-' . uniqid(),
-        ]);
-        $category = TicketCategory::create([
-            'name' => 'عمومی',
-            'slug' => 'general-' . uniqid(),
-        ]);
-        $owner = User::factory()->create(['company_id' => $company->id]);
-        $otherUser = User::factory()->create(['company_id' => $company->id]);
-
-        $ticket = Ticket::create([
-            'company_id'        => $company->id,
-            'target_company_id' => $company->id,
-            'department_id'     => $department->id,
-            'category_id'       => $category->id,
-            'user_id'           => $owner->id,
-            'assigned_to'       => null,
-            'subject'           => 'قابل ویرایش',
-            'description'       => 'متن اولیه',
-            'priority'          => 'normal',
-            'status'            => 'open',
-        ]);
+        ['owner' => $owner, 'ticket' => $ticket] = $this->createTicketGraph();
 
         $this->assertTrue($ticket->canBeEditedBy($owner));
+    }
+
+    public function test_cannot_be_edited_by_another_user(): void
+    {
+        ['company' => $company, 'ticket' => $ticket] = $this->createTicketGraph();
+        $otherUser = User::factory()->create(['company_id' => $company->id]);
+
         $this->assertFalse($ticket->canBeEditedBy($otherUser));
+    }
+
+    public function test_can_be_edited_by_owner_after_own_comment(): void
+    {
+        ['owner' => $owner, 'ticket' => $ticket] = $this->createTicketGraph();
 
         $ticket->comments()->create([
             'user_id'     => $owner->id,
             'message'     => 'توضیح تکمیلی توسط خود کاربر',
             'is_internal' => false,
         ]);
+
         $this->assertTrue($ticket->canBeEditedBy($owner));
+    }
+
+    public function test_cannot_be_edited_by_owner_after_reply_from_another_user(): void
+    {
+        ['company' => $company, 'owner' => $owner, 'ticket' => $ticket] = $this->createTicketGraph();
+        $otherUser = User::factory()->create(['company_id' => $company->id]);
 
         $ticket->comments()->create([
             'user_id'     => $otherUser->id,
             'message'     => 'پاسخ کارشناس',
             'is_internal' => false,
         ]);
+
         $this->assertFalse($ticket->canBeEditedBy($owner));
     }
 }
