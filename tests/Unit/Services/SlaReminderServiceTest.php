@@ -43,48 +43,51 @@ class SlaReminderServiceTest extends TestCase
         $this->assertSame('1 ساعت و 30 دقیقه', $this->invokeProtected('formatDuration', [90]));
     }
 
-    public function test_resolve_start_time_prefers_sla_started_at_over_created_at(): void
+    public function test_resolve_start_time_prefers_sla_started_at(): void
     {
-        $createdAt = Carbon::parse('2026-12-13 08:00:00');
-        $startedAt = Carbon::parse('2026-12-13 09:30:00');
-
-        $ticketWithStart = new Ticket([
-            'sla_started_at' => $startedAt,
+        $ticket = new Ticket([
+            'sla_started_at' => Carbon::parse('2026-12-13 09:30:00'),
         ]);
-        $ticketWithStart->created_at = $createdAt;
-
-        $ticketWithoutStart = new Ticket([
-            'sla_started_at' => null,
-        ]);
-        $ticketWithoutStart->created_at = $createdAt;
+        $ticket->created_at = Carbon::parse('2026-12-13 08:00:00');
 
         $this->assertSame(
             '2026-12-13 09:30:00',
-            $this->invokeProtected('resolveStartTime', [$ticketWithStart])->format('Y-m-d H:i:s')
-        );
-
-        $this->assertSame(
-            '2026-12-13 08:00:00',
-            $this->invokeProtected('resolveStartTime', [$ticketWithoutStart])->format('Y-m-d H:i:s')
+            $this->invokeProtected('resolveStartTime', [$ticket])->format('Y-m-d H:i:s')
         );
     }
 
-    public function test_step_schedule_math_and_minimum_remaining_threshold(): void
+    public function test_resolve_start_time_falls_back_to_created_at(): void
+    {
+        $ticket = new Ticket([
+            'sla_started_at' => null,
+        ]);
+        $ticket->created_at = Carbon::parse('2026-12-13 08:00:00');
+
+        $this->assertSame(
+            '2026-12-13 08:00:00',
+            $this->invokeProtected('resolveStartTime', [$ticket])->format('Y-m-d H:i:s')
+        );
+    }
+
+    public function test_step_schedule_math_calculates_halfway_trigger_time(): void
     {
         $startAt = Carbon::parse('2026-12-13 10:00:00');
         $dueAt = Carbon::parse('2026-12-13 14:00:00'); // 240 دقیقه
         $totalMinutes = $startAt->diffInMinutes($dueAt, false);
-        $minRemaining = (float) $this->getProtectedProperty('minRemainingMinutes');
 
         $this->assertSame(240.0, (float) $totalMinutes);
-        $this->assertSame(5.0, $minRemaining);
 
         $remainingStep1 = $totalMinutes / (2 ** 1); // 120 دقیقه
         $triggerStep1 = $dueAt->copy()->subMinutes($remainingStep1);
 
         $this->assertSame(120.0, (float) $remainingStep1);
-        $this->assertGreaterThanOrEqual($minRemaining, (float) $remainingStep1);
         $this->assertSame('2026-12-13 12:00:00', $triggerStep1->format('Y-m-d H:i:s'));
     }
-}
 
+    public function test_minimum_remaining_threshold_is_five_minutes(): void
+    {
+        $minRemaining = (float) $this->getProtectedProperty('minRemainingMinutes');
+
+        $this->assertSame(5.0, $minRemaining);
+    }
+}
