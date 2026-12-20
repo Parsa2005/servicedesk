@@ -28,29 +28,26 @@ class CheckLevelTest extends TestCase
 
     public function test_disallowed_user_level_receives_403(): void
     {
-        $user = User::factory()->create([
-            'level' => 'user',
-        ]);
+        $user = User::factory()->create(['level' => 'user']);
 
         $this->actingAs($user)
             ->get('/_test/check-level')
             ->assertForbidden();
     }
 
-    public function test_allowed_admin_and_creator_levels_pass(): void
+    public function test_allowed_admin_level_passes(): void
     {
-        $admin = User::factory()->create([
-            'level' => 'admin',
-        ]);
-
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $admin = User::factory()->create(['level' => 'admin']);
 
         $this->actingAs($admin)
             ->get('/_test/check-level')
             ->assertOk()
             ->assertSee('OK');
+    }
+
+    public function test_allowed_creator_level_passes(): void
+    {
+        $creator = User::factory()->create(['level' => 'creator']);
 
         $this->actingAs($creator)
             ->get('/_test/check-level')
