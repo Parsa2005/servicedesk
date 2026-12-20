@@ -19,13 +19,18 @@ class DashboardPolicyTest extends TestCase
         $this->policy = new DashboardPolicy();
     }
 
-    public function test_view_and_reports_allow_authenticated_user_in_current_policy(): void
+    public function test_regular_user_can_view_dashboard_and_reports(): void
     {
         $user = User::factory()->create(['level' => 'user']);
-        $creator = User::factory()->create(['level' => 'creator']);
 
         $this->assertTrue($this->policy->view($user));
         $this->assertTrue($this->policy->reports($user));
+    }
+
+    public function test_creator_can_view_dashboard_and_reports(): void
+    {
+        $creator = User::factory()->create(['level' => 'creator']);
+
         $this->assertTrue($this->policy->view($creator));
         $this->assertTrue($this->policy->reports($creator));
     }

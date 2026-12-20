@@ -42,15 +42,17 @@ class AttachmentPolicyTest extends TestCase
         ]);
     }
 
-    public function test_creator_can_download_any_ticket_attachment(): void
+    private function createTicketFixture(array $userAttributes = [], array $ticketOverrides = []): array
     {
-        $creator = User::factory()->create(['level' => 'creator']);
-        $owner = User::factory()->create(['level' => 'user']);
         $company = Company::factory()->create();
         $department = $this->makeDepartment($company);
         $category = $this->makeCategory();
+        $owner = User::factory()->create(array_merge([
+            'level'      => 'user',
+            'company_id' => $company->id,
+        ], $userAttributes));
 
-        $ticket = Ticket::create([
+        $ticket = Ticket::create(array_merge([
             'company_id'        => $company->id,
             'target_company_id' => $company->id,
             'department_id'     => $department->id,
@@ -60,7 +62,15 @@ class AttachmentPolicyTest extends TestCase
             'description'       => 'شرح تیکت',
             'priority'          => 'normal',
             'status'            => 'open',
-        ]);
+        ], $ticketOverrides));
+
+        return compact('company', 'department', 'category', 'owner', 'ticket');
+    }
+
+    public function test_creator_can_download_any_ticket_attachment(): void
+    {
+        $creator = User::factory()->create(['level' => 'creator']);
+        ['ticket' => $ticket] = $this->createTicketFixture();
 
         $attachment = Attachment::create([
             'attachable_type' => Ticket::class,
@@ -73,27 +83,9 @@ class AttachmentPolicyTest extends TestCase
         $this->assertTrue($this->policy->download($creator, $attachment));
     }
 
-    public function test_owner_and_assigned_user_can_download_while_stranger_cannot(): void
+    public function test_owner_can_download_ticket_attachment(): void
     {
-        $company = Company::factory()->create();
-        $department = $this->makeDepartment($company);
-        $category = $this->makeCategory();
-        $owner = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
-        $assigned = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
-        $stranger = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
-
-        $ticket = Ticket::create([
-            'company_id'        => $company->id,
-            'target_company_id' => $company->id,
-            'department_id'     => $department->id,
-            'category_id'       => $category->id,
-            'user_id'           => $owner->id,
-            'assigned_to'       => $assigned->id,
-            'subject'           => 'تیکت با فایل پیوست',
-            'description'       => 'شرح تیکت',
-            'priority'          => 'normal',
-            'status'            => 'open',
-        ]);
+        ['owner' => $owner, 'ticket' => $ticket] = $this->createTicketFixture();
 
         $attachment = Attachment::create([
             'attachable_type' => Ticket::class,
@@ -104,29 +96,44 @@ class AttachmentPolicyTest extends TestCase
         ]);
 
         $this->assertTrue($this->policy->download($owner, $attachment));
+    }
+
+    public function test_assigned_user_can_download_ticket_attachment(): void
+    {
+        ['company' => $company, 'ticket' => $ticket] = $this->createTicketFixture();
+        $assigned = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
+        $ticket->update(['assigned_to' => $assigned->id]);
+
+        $attachment = Attachment::create([
+            'attachable_type' => Ticket::class,
+            'attachable_id'   => $ticket->id,
+            'ticket_id'       => $ticket->id,
+            'file_path'       => 'ticket-attachments/doc.txt',
+            'file_name'       => 'doc.txt',
+        ]);
+
         $this->assertTrue($this->policy->download($assigned, $attachment));
+    }
+
+    public function test_stranger_cannot_download_ticket_attachment(): void
+    {
+        ['company' => $company, 'ticket' => $ticket] = $this->createTicketFixture();
+        $stranger = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
+
+        $attachment = Attachment::create([
+            'attachable_type' => Ticket::class,
+            'attachable_id'   => $ticket->id,
+            'ticket_id'       => $ticket->id,
+            'file_path'       => 'ticket-attachments/doc.txt',
+            'file_name'       => 'doc.txt',
+        ]);
+
         $this->assertFalse($this->policy->download($stranger, $attachment));
     }
 
-    public function test_comment_attachment_resolves_parent_ticket_and_denies_when_orphan(): void
+    public function test_owner_can_download_comment_attachment_via_parent_ticket(): void
     {
-        $company = Company::factory()->create();
-        $department = $this->makeDepartment($company);
-        $category = $this->makeCategory();
-        $owner = User::factory()->create(['level' => 'user']);
-        $other = User::factory()->create(['level' => 'user']);
-
-        $ticket = Ticket::create([
-            'company_id'        => $company->id,
-            'target_company_id' => $company->id,
-            'department_id'     => $department->id,
-            'category_id'       => $category->id,
-            'user_id'           => $owner->id,
-            'subject'           => 'تیکت کامنت‌دار',
-            'description'       => 'شرح',
-            'priority'          => 'normal',
-            'status'            => 'open',
-        ]);
+        ['owner' => $owner, 'ticket' => $ticket] = $this->createTicketFixture();
 
         $comment = TicketComment::create([
             'ticket_id' => $ticket->id,
@@ -141,7 +148,34 @@ class AttachmentPolicyTest extends TestCase
             'file_name'         => 'reply.png',
         ]);
 
-        // جایگزینِ Attachment::create قبلی برای حالت orphan
+        $this->assertTrue($this->policy->download($owner, $commentAttachment));
+    }
+
+    public function test_other_user_cannot_download_comment_attachment(): void
+    {
+        ['owner' => $owner, 'ticket' => $ticket] = $this->createTicketFixture();
+        $other = User::factory()->create(['level' => 'user']);
+
+        $comment = TicketComment::create([
+            'ticket_id' => $ticket->id,
+            'user_id'   => $owner->id,
+            'message'   => 'پاسخ با فایل',
+        ]);
+
+        $commentAttachment = Attachment::create([
+            'ticket_id'         => $ticket->id,
+            'ticket_comment_id' => $comment->id,
+            'file_path'         => 'ticket-comment-attachments/reply.png',
+            'file_name'         => 'reply.png',
+        ]);
+
+        $this->assertFalse($this->policy->download($other, $commentAttachment));
+    }
+
+    public function test_orphan_attachment_is_denied_for_download(): void
+    {
+        $owner = User::factory()->create(['level' => 'user']);
+
         $orphanAttachment = new Attachment([
             'ticket_id'         => null,
             'ticket_comment_id' => null,
@@ -149,8 +183,6 @@ class AttachmentPolicyTest extends TestCase
             'file_name'         => 'missing.png',
         ]);
 
-        $this->assertTrue($this->policy->download($owner, $commentAttachment));
-        $this->assertFalse($this->policy->download($other, $commentAttachment));
         $this->assertFalse($this->policy->download($owner, $orphanAttachment));
     }
 }

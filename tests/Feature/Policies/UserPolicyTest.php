@@ -20,7 +20,7 @@ class UserPolicyTest extends TestCase
         $this->policy = new UserPolicy();
     }
 
-    public function test_creator_can_view_any_update_and_delete_other_users_but_not_self(): void
+    public function test_creator_can_view_any_update_and_delete_other_users(): void
     {
         $creator = User::factory()->create(['level' => 'creator']);
         $company = Company::factory()->create();
@@ -29,23 +29,42 @@ class UserPolicyTest extends TestCase
         $this->assertTrue($this->policy->viewAny($creator));
         $this->assertTrue($this->policy->update($creator, $target));
         $this->assertTrue($this->policy->delete($creator, $target));
+    }
+
+    public function test_creator_cannot_delete_self(): void
+    {
+        $creator = User::factory()->create(['level' => 'creator']);
+
         $this->assertFalse($this->policy->delete($creator, $creator));
     }
 
-    public function test_regular_user_cannot_view_any_update_or_delete_users(): void
+    public function test_regular_user_cannot_view_any_users(): void
+    {
+        $company = Company::factory()->create();
+        $user = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
+
+        $this->assertFalse($this->policy->viewAny($user));
+    }
+
+    public function test_regular_user_cannot_update_or_delete_same_company_user(): void
+    {
+        $company = Company::factory()->create();
+        $user = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
+        $target = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
+
+        $this->assertFalse($this->policy->update($user, $target));
+        $this->assertFalse($this->policy->delete($user, $target));
+    }
+
+    public function test_regular_user_cannot_update_or_delete_other_company_user(): void
     {
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
-
         $userA = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
-        $sameCompanyTarget = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
-        $otherCompanyTarget = User::factory()->create(['level' => 'user', 'company_id' => $companyB->id]);
+        $targetB = User::factory()->create(['level' => 'user', 'company_id' => $companyB->id]);
 
-        $this->assertFalse($this->policy->viewAny($userA));
-        $this->assertFalse($this->policy->update($userA, $sameCompanyTarget));
-        $this->assertFalse($this->policy->delete($userA, $sameCompanyTarget));
-        $this->assertFalse($this->policy->update($userA, $otherCompanyTarget));
-        $this->assertFalse($this->policy->delete($userA, $otherCompanyTarget));
+        $this->assertFalse($this->policy->update($userA, $targetB));
+        $this->assertFalse($this->policy->delete($userA, $targetB));
     }
 
     public function test_user_without_company_cannot_update_or_delete_company_user(): void

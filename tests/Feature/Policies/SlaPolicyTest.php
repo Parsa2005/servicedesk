@@ -20,18 +20,35 @@ class SlaPolicyTest extends TestCase
         $this->policy = new SlaPolicy();
     }
 
-    public function test_creator_can_view_any_and_manage_any_company_sla(): void
+    public function test_creator_can_view_any_sla(): void
+    {
+        $creator = User::factory()->create(['level' => 'creator']);
+
+        $this->assertTrue($this->policy->viewAny($creator));
+    }
+
+    public function test_creator_can_manage_any_company_sla(): void
     {
         $creator = User::factory()->create(['level' => 'creator']);
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
 
-        $this->assertTrue($this->policy->viewAny($creator));
         $this->assertTrue($this->policy->manageCompany($creator, (int) $companyA->id));
         $this->assertTrue($this->policy->manageCompany($creator, (int) $companyB->id));
     }
 
-    public function test_regular_user_cannot_view_any_or_manage_company_sla(): void
+    public function test_regular_user_cannot_view_any_sla(): void
+    {
+        $company = Company::factory()->create();
+        $user = User::factory()->create([
+            'level'      => 'user',
+            'company_id' => $company->id,
+        ]);
+
+        $this->assertFalse($this->policy->viewAny($user));
+    }
+
+    public function test_regular_user_cannot_manage_company_sla(): void
     {
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
@@ -41,7 +58,6 @@ class SlaPolicyTest extends TestCase
             'company_id' => $companyA->id,
         ]);
 
-        $this->assertFalse($this->policy->viewAny($user));
         $this->assertFalse($this->policy->manageCompany($user, (int) $companyA->id));
         $this->assertFalse($this->policy->manageCompany($user, (int) $companyB->id));
     }

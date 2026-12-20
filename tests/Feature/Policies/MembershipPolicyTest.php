@@ -29,7 +29,18 @@ class MembershipPolicyTest extends TestCase
         $this->assertTrue($this->policy->update($creator, $target));
     }
 
-    public function test_regular_user_cannot_view_any_or_update_other_company_user(): void
+    public function test_regular_user_cannot_view_any_membership(): void
+    {
+        $company = Company::factory()->create();
+        $user = User::factory()->create([
+            'level'      => 'user',
+            'company_id' => $company->id,
+        ]);
+
+        $this->assertFalse($this->policy->viewAny($user));
+    }
+
+    public function test_regular_user_cannot_update_other_company_user(): void
     {
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
@@ -43,7 +54,6 @@ class MembershipPolicyTest extends TestCase
             'company_id' => $companyB->id,
         ]);
 
-        $this->assertFalse($this->policy->viewAny($userA));
         $this->assertFalse($this->policy->update($userA, $userB));
     }
 
