@@ -15,6 +15,13 @@ class DepartmentAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    private function createCreator(): User
+    {
+        return User::factory()->create([
+            'level' => 'creator',
+        ]);
+    }
+
     private function attachRoleWithPermission(User $user, string $roleSlug, ?string $permissionSlug = null): void
     {
         $role = Role::firstOrCreate(
@@ -52,47 +59,62 @@ class DepartmentAccessTest extends TestCase
         $this->assertContains($response->status(), [403, 302]);
     }
 
-    public function test_creator_can_create_update_and_delete_department(): void
+    public function test_creator_can_create_department(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $company = Company::factory()->create(['name' => 'Main Company']);
 
-        $createResponse = $this->actingAs($creator)
+        $response = $this->actingAs($creator)
             ->post(route('panel.departments.store'), [
                 'company_id' => $company->id,
                 'name' => 'IT Support',
                 'slug' => 'it-support-' . Str::random(4),
             ]);
 
-        $createResponse->assertRedirect(route('panel.departments.index'));
+        $response->assertRedirect(route('panel.departments.index'));
         $this->assertDatabaseHas('departments', [
             'company_id' => $company->id,
             'name' => 'IT Support',
         ]);
+    }
 
-        $department = Department::where('name', 'IT Support')->firstOrFail();
+    public function test_creator_can_update_department(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create(['name' => 'Main Company']);
+        $department = Department::factory()->create([
+            'company_id' => $company->id,
+            'name' => 'IT Support',
+        ]);
 
-        $updateResponse = $this->actingAs($creator)
+        $response = $this->actingAs($creator)
             ->put(route('panel.departments.update', $department), [
                 'company_id' => $company->id,
                 'name' => 'IT Operations',
                 'slug' => $department->slug,
             ]);
 
-        $updateResponse->assertRedirect(route('panel.departments.index'));
+        $response->assertRedirect(route('panel.departments.index'));
         $this->assertDatabaseHas('departments', [
             'id' => $department->id,
             'name' => 'IT Operations',
         ]);
+    }
 
-        $deleteResponse = $this->actingAs($creator)
+    public function test_creator_can_delete_department(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create(['name' => 'Main Company']);
+        $department = Department::factory()->create([
+            'company_id' => $company->id,
+            'name' => 'IT Operations',
+        ]);
+
+        $response = $this->actingAs($creator)
             ->from(route('panel.departments.index'))
             ->delete(route('panel.departments.destroy', $department));
 
-        $deleteResponse->assertRedirect(route('panel.departments.index'))
+        $response->assertRedirect(route('panel.departments.index'))
             ->assertSessionHas('success');
         $this->assertDatabaseMissing('departments', [
             'id' => $department->id,
@@ -306,9 +328,7 @@ class DepartmentAccessTest extends TestCase
 
     public function test_department_creation_fails_with_missing_or_invalid_company(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
 
         $response = $this->actingAs($creator)
             ->post(route('panel.departments.store'), [
@@ -370,10 +390,7 @@ class DepartmentAccessTest extends TestCase
 
     public function test_department_creation_auto_generates_slug_when_omitted(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
 
         $response = $this->actingAs($creator)

@@ -34,6 +34,13 @@ class AdminAccessTest extends TestCase
         return $role;
     }
 
+    private function createCreator(): User
+    {
+        return User::factory()->create([
+            'level' => 'creator',
+        ]);
+    }
+
     public function test_guest_cannot_access_users_index(): void
     {
         $response = $this->get(route('panel.users.index'));
@@ -67,10 +74,7 @@ class AdminAccessTest extends TestCase
 
     public function test_creator_can_promote_user_to_admin_and_assign_roles(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
         $targetUser = User::factory()->create([
             'level' => 'user',
@@ -100,10 +104,7 @@ class AdminAccessTest extends TestCase
 
     public function test_demoting_user_from_admin_to_user_detaches_roles(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
         $targetUser = User::factory()->create([
             'level' => 'admin',
@@ -244,10 +245,7 @@ class AdminAccessTest extends TestCase
 
     public function test_update_user_fails_with_invalid_level_or_nonexistent_role(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
         $targetUser = User::factory()->create([
             'level' => 'user',
@@ -271,10 +269,7 @@ class AdminAccessTest extends TestCase
 
     public function test_update_user_fails_when_level_is_missing_or_roles_is_not_array(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $targetUser = User::factory()->create([
             'level' => 'user',
         ]);
@@ -287,12 +282,9 @@ class AdminAccessTest extends TestCase
         $response->assertSessionHasErrors(['level', 'roles']);
     }
 
-    public function test_creator_can_view_edit_page_and_delete_other_user(): void
+    public function test_creator_can_view_edit_page(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $targetUser = User::factory()->create([
             'level' => 'user',
         ]);
@@ -301,6 +293,14 @@ class AdminAccessTest extends TestCase
             ->get(route('panel.users.edit', $targetUser))
             ->assertOk()
             ->assertViewIs('panel.users.edit');
+    }
+
+    public function test_creator_can_delete_other_user(): void
+    {
+        $creator = $this->createCreator();
+        $targetUser = User::factory()->create([
+            'level' => 'user',
+        ]);
 
         $this->actingAs($creator)
             ->delete(route('panel.users.destroy', $targetUser))

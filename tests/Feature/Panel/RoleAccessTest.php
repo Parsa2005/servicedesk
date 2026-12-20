@@ -14,6 +14,13 @@ class RoleAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    private function createCreator(): User
+    {
+        return User::factory()->create([
+            'level' => 'creator',
+        ]);
+    }
+
     private function attachRoleWithPermission(User $user, string $roleSlug, ?string $permissionSlug = null, ?int $companyId = null): Role
     {
         $role = Role::firstOrCreate(
@@ -66,12 +73,9 @@ class RoleAccessTest extends TestCase
         $response->assertForbidden();
     }
 
-    public function test_creator_can_create_update_and_delete_role(): void
+    public function test_creator_can_create_role_and_sync_permissions(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
         $permission = Permission::create([
             'name' => 'roles.index',
@@ -82,7 +86,7 @@ class RoleAccessTest extends TestCase
 
         $slug = 'support-lead-' . Str::random(4);
 
-        $createResponse = $this->actingAs($creator)
+        $response = $this->actingAs($creator)
             ->post(route('panel.roles.store'), [
                 'name' => 'Support Lead',
                 'slug' => $slug,
@@ -90,7 +94,7 @@ class RoleAccessTest extends TestCase
                 'permissions' => [$permission->id],
             ]);
 
-        $createResponse->assertRedirect(route('panel.roles.index'));
+        $response->assertRedirect(route('panel.roles.index'));
         $this->assertDatabaseHas('roles', [
             'name' => 'Support Lead',
             'slug' => $slug,
@@ -99,34 +103,55 @@ class RoleAccessTest extends TestCase
 
         $role = Role::where('slug', $slug)->where('company_id', $company->id)->firstOrFail();
         $this->assertTrue($role->permissions->contains($permission->id));
+    }
 
-        $updateResponse = $this->actingAs($creator)
+    public function test_creator_can_update_role(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create();
+        $role = Role::create([
+            'name' => 'Support Lead',
+            'slug' => 'support-lead-' . Str::random(4),
+            'company_id' => $company->id,
+        ]);
+
+        $response = $this->actingAs($creator)
             ->put(route('panel.roles.update', $role), [
                 'name' => 'Senior Support Lead',
-                'slug' => $slug,
+                'slug' => $role->slug,
                 'company_id' => $company->id,
                 'permissions' => [],
             ]);
 
-        $updateResponse->assertRedirect(route('panel.roles.index'));
+        $response->assertRedirect(route('panel.roles.index'));
         $this->assertDatabaseHas('roles', [
             'id' => $role->id,
             'name' => 'Senior Support Lead',
         ]);
+    }
 
-        $deleteResponse = $this->actingAs($creator)
+    public function test_creator_can_delete_role(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create();
+        $role = Role::create([
+            'name' => 'Support Lead',
+            'slug' => 'support-lead-' . Str::random(4),
+            'company_id' => $company->id,
+        ]);
+
+        $response = $this->actingAs($creator)
             ->delete(route('panel.roles.destroy', $role));
 
-        $deleteResponse->assertRedirect(route('panel.roles.index'));
+        $response->assertRedirect(route('panel.roles.index'));
         $this->assertDatabaseMissing('roles', [
             'id' => $role->id,
         ]);
     }
 
-    public function test_admin_with_edit_permission_can_update_own_and_descendant_company_role(): void
+    public function test_admin_with_edit_permission_can_update_own_company_role(): void
     {
         $parentCompany = Company::factory()->create();
-        $childCompany = Company::factory()->create(['parent_id' => $parentCompany->id]);
 
         $admin = User::factory()->create([
             'level' => 'admin',
@@ -141,33 +166,46 @@ class RoleAccessTest extends TestCase
             'company_id' => $parentCompany->id,
         ]);
 
-        $childRole = Role::create([
-            'name' => 'Child Agent',
-            'slug' => 'child-agent',
-            'company_id' => $childCompany->id,
-        ]);
-
-        $ownResponse = $this->actingAs($admin)
+        $response = $this->actingAs($admin)
             ->put(route('panel.roles.update', $ownRole), [
                 'name' => 'Lead Agent',
                 'slug' => 'agent',
                 'company_id' => $parentCompany->id,
             ]);
 
-        $ownResponse->assertRedirect(route('panel.roles.index'));
+        $response->assertRedirect(route('panel.roles.index'));
         $this->assertDatabaseHas('roles', [
             'id' => $ownRole->id,
             'name' => 'Lead Agent',
         ]);
+    }
 
-        $childResponse = $this->actingAs($admin)
+    public function test_admin_with_edit_permission_can_update_descendant_company_role(): void
+    {
+        $parentCompany = Company::factory()->create();
+        $childCompany = Company::factory()->create(['parent_id' => $parentCompany->id]);
+
+        $admin = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $parentCompany->id,
+        ]);
+
+        $this->attachRoleWithPermission($admin, 'role-admin', 'roles.edit', $parentCompany->id);
+
+        $childRole = Role::create([
+            'name' => 'Child Agent',
+            'slug' => 'child-agent',
+            'company_id' => $childCompany->id,
+        ]);
+
+        $response = $this->actingAs($admin)
             ->put(route('panel.roles.update', $childRole), [
                 'name' => 'Updated Child Agent',
                 'slug' => 'child-agent',
                 'company_id' => $childCompany->id,
             ]);
 
-        $childResponse->assertRedirect(route('panel.roles.index'));
+        $response->assertRedirect(route('panel.roles.index'));
         $this->assertDatabaseHas('roles', [
             'id' => $childRole->id,
             'name' => 'Updated Child Agent',
@@ -237,10 +275,7 @@ class RoleAccessTest extends TestCase
 
     public function test_duplicate_slug_in_same_company_fails_validation(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
 
         Role::create([

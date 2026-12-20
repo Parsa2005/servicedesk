@@ -33,6 +33,22 @@ class AttachmentAccessTest extends TestCase
         $user->roles()->syncWithoutDetaching([$role->id]);
     }
 
+    private function createTicketWithOwner(array $ticketOverrides = []): array
+    {
+        $company = Company::factory()->create();
+        $owner = User::factory()->create([
+            'level'      => 'user',
+            'company_id' => $company->id,
+        ]);
+
+        $ticket = Ticket::factory()->create(array_merge([
+            'user_id'    => $owner->id,
+            'company_id' => $company->id,
+        ], $ticketOverrides));
+
+        return compact('company', 'owner', 'ticket');
+    }
+
     private function createAttachmentWithFile(Ticket $ticket, string $filename = 'report.pdf'): Attachment
     {
         Storage::fake('local');
@@ -41,42 +57,25 @@ class AttachmentAccessTest extends TestCase
         $path = $file->storeAs('ticket-attachments', $filename, 'local');
 
         return Attachment::create([
-            'ticket_id' => $ticket->id,
+            'ticket_id'         => $ticket->id,
             'ticket_comment_id' => null,
-            'file_path' => $path,
-            'file_name' => $filename,
+            'file_path'         => $path,
+            'file_name'         => $filename,
         ]);
     }
 
     public function test_guest_cannot_download_attachment(): void
     {
-        $company = Company::factory()->create();
-        $owner = User::factory()->create(['company_id' => $company->id]);
-        $ticket = Ticket::factory()->create([
-            'user_id' => $owner->id,
-            'company_id' => $company->id,
-        ]);
-
+        ['ticket' => $ticket] = $this->createTicketWithOwner();
         $attachment = $this->createAttachmentWithFile($ticket);
 
-        $response = $this->get(route('ticket.attachments.download', $attachment));
-
-        $response->assertRedirect(route('login'));
+        $this->get(route('ticket.attachments.download', $attachment))
+            ->assertRedirect(route('login'));
     }
 
     public function test_ticket_owner_can_download_attachment(): void
     {
-        $company = Company::factory()->create();
-        $owner = User::factory()->create([
-            'level' => 'user',
-            'company_id' => $company->id,
-        ]);
-
-        $ticket = Ticket::factory()->create([
-            'user_id' => $owner->id,
-            'company_id' => $company->id,
-        ]);
-
+        ['owner' => $owner, 'ticket' => $ticket] = $this->createTicketWithOwner();
         $attachment = $this->createAttachmentWithFile($ticket, 'invoice.pdf');
 
         $response = $this->actingAs($owner)
@@ -88,18 +87,12 @@ class AttachmentAccessTest extends TestCase
 
     public function test_assigned_user_can_download_attachment(): void
     {
-        $company = Company::factory()->create();
-        $owner = User::factory()->create(['company_id' => $company->id]);
+        ['company' => $company, 'ticket' => $ticket] = $this->createTicketWithOwner();
         $assigned = User::factory()->create([
-            'level' => 'admin',
+            'level'      => 'admin',
             'company_id' => $company->id,
         ]);
-
-        $ticket = Ticket::factory()->create([
-            'user_id' => $owner->id,
-            'assigned_to' => $assigned->id,
-            'company_id' => $company->id,
-        ]);
+        $ticket->update(['assigned_to' => $assigned->id]);
 
         $attachment = $this->createAttachmentWithFile($ticket, 'assigned-file.pdf');
 
@@ -112,27 +105,21 @@ class AttachmentAccessTest extends TestCase
 
     public function test_unassigned_user_even_in_same_company_or_with_permission_cannot_download_attachment(): void
     {
-        $company = Company::factory()->create();
-        $owner = User::factory()->create(['company_id' => $company->id]);
+        ['company' => $company, 'ticket' => $ticket] = $this->createTicketWithOwner();
         $assigned = User::factory()->create(['company_id' => $company->id]);
+        $ticket->update(['assigned_to' => $assigned->id]);
+
         $otherColleague = User::factory()->create([
-            'level' => 'admin',
+            'level'      => 'admin',
             'company_id' => $company->id,
         ]);
         $this->attachRoleWithPermission($otherColleague, 'ticket-viewer', 'tickets.view-all');
 
-        $ticket = Ticket::factory()->create([
-            'user_id' => $owner->id,
-            'assigned_to' => $assigned->id,
-            'company_id' => $company->id,
-        ]);
-
         $attachment = $this->createAttachmentWithFile($ticket);
 
-        $response = $this->actingAs($otherColleague)
-            ->get(route('ticket.attachments.download', $attachment));
-
-        $response->assertForbidden();
+        $this->actingAs($otherColleague)
+            ->get(route('ticket.attachments.download', $attachment))
+            ->assertForbidden();
     }
 
     public function test_download_returns_404_when_file_is_missing_from_storage(): void
@@ -140,24 +127,17 @@ class AttachmentAccessTest extends TestCase
         Storage::fake('local');
 
         $creator = User::factory()->create(['level' => 'creator']);
-        $company = Company::factory()->create();
-        $owner = User::factory()->create(['company_id' => $company->id]);
-
-        $ticket = Ticket::factory()->create([
-            'user_id' => $owner->id,
-            'company_id' => $company->id,
-        ]);
+        ['ticket' => $ticket] = $this->createTicketWithOwner();
 
         $attachment = Attachment::create([
-            'ticket_id' => $ticket->id,
+            'ticket_id'         => $ticket->id,
             'ticket_comment_id' => null,
-            'file_path' => 'ticket-attachments/missing-file.pdf',
-            'file_name' => 'missing-file.pdf',
+            'file_path'         => 'ticket-attachments/missing-file.pdf',
+            'file_name'         => 'missing-file.pdf',
         ]);
 
-        $response = $this->actingAs($creator)
-            ->get(route('ticket.attachments.download', $attachment));
-
-        $response->assertNotFound();
+        $this->actingAs($creator)
+            ->get(route('ticket.attachments.download', $attachment))
+            ->assertNotFound();
     }
 }

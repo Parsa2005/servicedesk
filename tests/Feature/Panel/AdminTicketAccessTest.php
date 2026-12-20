@@ -13,43 +13,52 @@ class AdminTicketAccessTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_guest_cannot_access_panel_routes(): void
+    private function createCreator(array $attributes = []): User
+    {
+        return User::factory()->create(array_merge([
+            'level' => 'creator',
+        ], $attributes));
+    }
+
+    public function test_guest_cannot_access_panel_menu(): void
     {
         $this->get(route('panel.menu'))
             ->assertRedirect(route('login'));
-
-        if (Route::has('panel.tickets.index')) {
-            $this->get(route('panel.tickets.index'))
-                ->assertRedirect(route('login'));
-        }
     }
 
-    public function test_regular_user_cannot_access_panel_actions(): void
+    public function test_guest_cannot_access_panel_tickets_index(): void
     {
-        $user = User::factory()->create([
-            'level' => 'user',
-        ]);
+        if (! Route::has('panel.tickets.index')) {
+            $this->markTestSkipped('Route [panel.tickets.index] is not defined.');
+        }
 
-        $ticket = Ticket::factory()->create();
+        $this->get(route('panel.tickets.index'))
+            ->assertRedirect(route('login'));
+    }
+
+    public function test_regular_user_cannot_access_panel_menu(): void
+    {
+        $user = User::factory()->create(['level' => 'user']);
 
         $this->actingAs($user)
             ->get(route('panel.menu'))
             ->assertForbidden();
+    }
+
+    public function test_regular_user_cannot_close_ticket(): void
+    {
+        $user = User::factory()->create(['level' => 'user']);
+        $ticket = Ticket::factory()->create();
 
         $this->actingAs($user)
             ->put(route('panel.tickets.close', $ticket))
             ->assertForbidden();
     }
 
-    public function test_creator_can_close_open_ticket_and_cannot_close_already_closed_ticket(): void
+    public function test_creator_can_close_open_ticket(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
-        $ticket = Ticket::factory()->create([
-            'status' => 'open',
-        ]);
+        $creator = $this->createCreator();
+        $ticket = Ticket::factory()->create(['status' => 'open']);
 
         $this->actingAs($creator)
             ->put(route('panel.tickets.close', $ticket))
@@ -57,16 +66,46 @@ class AdminTicketAccessTest extends TestCase
             ->assertSessionHas('success');
 
         $this->assertSame('closed', $ticket->fresh()->status);
+    }
 
-        // تلاش مجدد برای بستن تیکتِ از قبل بسته شده
+    public function test_creator_cannot_close_already_closed_ticket(): void
+    {
+        $creator = $this->createCreator();
+        $ticket = Ticket::factory()->create(['status' => 'closed']);
+
         $this->actingAs($creator)
             ->put(route('panel.tickets.close', $ticket))
             ->assertRedirect()
             ->assertSessionHas('error');
     }
 
-    public function test_admin_from_another_company_cannot_close_or_assign_ticket(): void
+    public function test_admin_from_another_company_cannot_close_ticket(): void
     {
+        $companyA = Company::factory()->create();
+        $companyB = Company::factory()->create();
+
+        $adminA = User::factory()->create([
+            'level'      => 'admin',
+            'company_id' => $companyA->id,
+        ]);
+
+        $ticketB = Ticket::factory()->create([
+            'company_id'        => $companyB->id,
+            'target_company_id' => $companyB->id,
+            'status'            => 'open',
+        ]);
+
+        $this->actingAs($adminA)
+            ->put(route('panel.tickets.close', $ticketB))
+            ->assertForbidden();
+    }
+
+    public function test_admin_from_another_company_cannot_assign_ticket(): void
+    {
+        if (! Route::has('panel.tickets.assign')) {
+            $this->markTestSkipped('Route [panel.tickets.assign] is not defined.');
+        }
+
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
 
@@ -87,16 +126,10 @@ class AdminTicketAccessTest extends TestCase
         ]);
 
         $this->actingAs($adminA)
-            ->put(route('panel.tickets.close', $ticketB))
+            ->post(route('panel.tickets.assign', $ticketB), [
+                'assigned_to' => $expertB->id,
+            ])
             ->assertForbidden();
-
-        if (Route::has('panel.tickets.assign')) {
-            $this->actingAs($adminA)
-                ->post(route('panel.tickets.assign', $ticketB), [
-                    'assigned_to' => $expertB->id,
-                ])
-                ->assertForbidden();
-        }
     }
 
     public function test_creator_can_assign_expert_and_move_open_ticket_to_in_progress(): void
@@ -106,12 +139,7 @@ class AdminTicketAccessTest extends TestCase
         }
 
         $company = Company::factory()->create();
-
-        $creator = User::factory()->create([
-            'level'      => 'creator',
-            'company_id' => $company->id,
-        ]);
-
+        $creator = $this->createCreator(['company_id' => $company->id]);
         $expert = User::factory()->create([
             'level'      => 'admin',
             'company_id' => $company->id,
@@ -142,10 +170,7 @@ class AdminTicketAccessTest extends TestCase
             $this->markTestSkipped('Route [panel.tickets.assign] is not defined.');
         }
 
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $ticket = Ticket::factory()->create();
 
         $this->actingAs($creator)
@@ -161,12 +186,9 @@ class AdminTicketAccessTest extends TestCase
             $this->markTestSkipped('Route [panel.tickets.index] is not defined.');
         }
 
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $openTicket = Ticket::factory()->create(['status' => 'open']);
-        $closedTicket = Ticket::factory()->create(['status' => 'closed']);
+        Ticket::factory()->create(['status' => 'closed']);
 
         $this->actingAs($creator)
             ->get(route('panel.tickets.index', ['status' => 'open']))
@@ -174,20 +196,11 @@ class AdminTicketAccessTest extends TestCase
             ->assertSee((string) $openTicket->id);
     }
 
-    public function test_creator_can_manage_ticket_from_any_other_company(): void
+    public function test_creator_can_view_ticket_from_another_company(): void
     {
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
-
-        $creator = User::factory()->create([
-            'level'      => 'creator',
-            'company_id' => $companyA->id,
-        ]);
-
-        $expertB = User::factory()->create([
-            'level'      => 'admin',
-            'company_id' => $companyB->id,
-        ]);
+        $creator = $this->createCreator(['company_id' => $companyA->id]);
 
         $ticketB = Ticket::factory()->create([
             'company_id'        => $companyB->id,
@@ -208,6 +221,25 @@ class AdminTicketAccessTest extends TestCase
                 ->get(route('panel.tickets.show', $ticketB))
                 ->assertOk();
         }
+    }
+
+    public function test_creator_can_assign_and_close_ticket_from_another_company(): void
+    {
+        $companyA = Company::factory()->create();
+        $companyB = Company::factory()->create();
+        $creator = $this->createCreator(['company_id' => $companyA->id]);
+
+        $expertB = User::factory()->create([
+            'level'      => 'admin',
+            'company_id' => $companyB->id,
+        ]);
+
+        $ticketB = Ticket::factory()->create([
+            'company_id'        => $companyB->id,
+            'target_company_id' => $companyB->id,
+            'status'            => 'open',
+            'assigned_to'       => null,
+        ]);
 
         if (Route::has('panel.tickets.assign')) {
             $this->actingAs($creator)

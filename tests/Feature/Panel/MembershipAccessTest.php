@@ -14,6 +14,13 @@ class MembershipAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    private function createCreator(): User
+    {
+        return User::factory()->create([
+            'level' => 'creator',
+        ]);
+    }
+
     private function attachRoleWithPermission(User $user, string $roleSlug, ?string $permissionSlug = null): void
     {
         $role = Role::firstOrCreate(
@@ -66,10 +73,7 @@ class MembershipAccessTest extends TestCase
 
     public function test_creator_can_assign_registered_user_to_company_and_department(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
         $department = Department::factory()->create(['company_id' => $company->id]);
 
@@ -95,10 +99,7 @@ class MembershipAccessTest extends TestCase
 
     public function test_update_fails_when_department_is_missing(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
         $registeredUser = User::factory()->create([
             'level' => 'user',
@@ -117,10 +118,7 @@ class MembershipAccessTest extends TestCase
 
     public function test_assigning_department_belongs_to_selected_company_succeeds(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
+        $creator = $this->createCreator();
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
 

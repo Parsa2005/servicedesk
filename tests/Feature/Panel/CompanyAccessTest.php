@@ -14,6 +14,13 @@ class CompanyAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    private function createCreator(): User
+    {
+        return User::factory()->create([
+            'level' => 'creator',
+        ]);
+    }
+
     private function givePermissionToAdmin(User $admin, string $permissionSlug): void
     {
         $role = Role::create([
@@ -48,15 +55,18 @@ class CompanyAccessTest extends TestCase
         $this->assertContains($response->status(), [403, 302]);
     }
 
-    public function test_creator_can_view_and_create_company(): void
+    public function test_creator_can_view_companies_index(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
 
         $this->actingAs($creator)
             ->get(route('panel.companies.index'))
             ->assertOk();
+    }
+
+    public function test_creator_can_create_company(): void
+    {
+        $creator = $this->createCreator();
 
         $payload = [
             'name' => 'Test Holding',
@@ -75,9 +85,7 @@ class CompanyAccessTest extends TestCase
 
     public function test_creator_can_update_company(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
 
         $company = Company::factory()->create([
             'name' => 'Old Company Name',
@@ -100,9 +108,7 @@ class CompanyAccessTest extends TestCase
 
     public function test_creator_cannot_delete_company_that_has_children(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
 
         $parent = Company::factory()->create(['name' => 'Parent Corp']);
         Company::factory()->create([
@@ -124,9 +130,7 @@ class CompanyAccessTest extends TestCase
 
     public function test_creator_can_delete_company_without_children(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
 
         $company = Company::factory()->create(['name' => 'Leaf Company']);
 
@@ -237,18 +241,20 @@ class CompanyAccessTest extends TestCase
         ]);
     }
 
-    public function test_creator_can_view_create_and_edit_pages(): void
+    public function test_creator_can_view_create_page(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
-
-        $company = Company::factory()->create();
+        $creator = $this->createCreator();
 
         $this->actingAs($creator)
             ->get(route('panel.companies.create'))
             ->assertOk()
             ->assertViewIs('panel.companies.create');
+    }
+
+    public function test_creator_can_view_edit_page(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create();
 
         $this->actingAs($creator)
             ->get(route('panel.companies.edit', $company))
@@ -256,7 +262,7 @@ class CompanyAccessTest extends TestCase
             ->assertViewIs('panel.companies.edit');
     }
 
-    public function test_admin_without_permission_cannot_access_create_or_store(): void
+    public function test_admin_without_permission_cannot_access_create_page(): void
     {
         $admin = User::factory()->create([
             'level' => 'admin',
@@ -265,6 +271,13 @@ class CompanyAccessTest extends TestCase
         $this->actingAs($admin)
             ->get(route('panel.companies.create'))
             ->assertForbidden();
+    }
+
+    public function test_admin_without_permission_cannot_store_company(): void
+    {
+        $admin = User::factory()->create([
+            'level' => 'admin',
+        ]);
 
         $this->actingAs($admin)
             ->post(route('panel.companies.store'), [
@@ -278,20 +291,13 @@ class CompanyAccessTest extends TestCase
         ]);
     }
 
-    public function test_company_store_and_update_validate_unique_and_parent_rules(): void
+    public function test_company_store_validates_unique_fields_and_parent_id(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
 
         $existing = Company::factory()->create([
             'name' => 'Alpha Corp',
             'slug' => 'alpha-corp',
-        ]);
-
-        $target = Company::factory()->create([
-            'name' => 'Beta Corp',
-            'slug' => 'beta-corp',
         ]);
 
         $this->actingAs($creator)
@@ -302,14 +308,6 @@ class CompanyAccessTest extends TestCase
             ])
             ->assertSessionHasErrors(['name', 'slug', 'parent_id']);
 
-        $this->actingAs($creator)
-            ->put(route('panel.companies.update', $target), [
-                'name' => $target->name,
-                'slug' => $target->slug,
-                'parent_id' => $target->id,
-            ])
-            ->assertSessionHasErrors(['parent_id']);
-
         $this->assertDatabaseMissing('companies', [
             'slug' => 'alpha-corp-2',
         ]);
@@ -318,11 +316,27 @@ class CompanyAccessTest extends TestCase
         ]);
     }
 
+    public function test_company_update_rejects_self_parent(): void
+    {
+        $creator = $this->createCreator();
+
+        $target = Company::factory()->create([
+            'name' => 'Beta Corp',
+            'slug' => 'beta-corp',
+        ]);
+
+        $this->actingAs($creator)
+            ->put(route('panel.companies.update', $target), [
+                'name' => $target->name,
+                'slug' => $target->slug,
+                'parent_id' => $target->id,
+            ])
+            ->assertSessionHasErrors(['parent_id']);
+    }
+
     public function test_company_creation_auto_generates_slug_and_casts_is_active(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
 
         $response = $this->actingAs($creator)
             ->post(route('panel.companies.store'), [

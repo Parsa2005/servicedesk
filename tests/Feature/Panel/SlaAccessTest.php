@@ -13,6 +13,13 @@ class SlaAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    private function createCreator(array $attributes = []): User
+    {
+        return User::factory()->create(array_merge([
+            'level' => 'creator',
+        ], $attributes));
+    }
+
     private function attachCompanyManagerRole(User $user): void
     {
         $role = Role::firstOrCreate(
@@ -126,9 +133,7 @@ class SlaAccessTest extends TestCase
 
     public function test_creator_can_update_any_company_slas(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
         $targetCompany = Company::factory()->create();
 
         $payload = $this->validSlaPayload([
@@ -148,9 +153,7 @@ class SlaAccessTest extends TestCase
 
     public function test_sla_priority_order_validation_rejects_invalid_durations(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
 
         // critical (24h) > high (12h) -> باید خطای اعتبارسنجی بدهد
@@ -171,9 +174,7 @@ class SlaAccessTest extends TestCase
 
     public function test_updating_existing_slas_overwrites_instead_of_duplicating(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
 
         Sla::create([
@@ -196,11 +197,9 @@ class SlaAccessTest extends TestCase
         ]);
     }
 
-    public function test_sla_priority_order_rejects_high_gt_normal_and_normal_gt_low(): void
+    public function test_sla_priority_order_rejects_high_greater_than_normal(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
         $company = Company::factory()->create();
 
         // high (60h) > normal (48h)
@@ -217,6 +216,14 @@ class SlaAccessTest extends TestCase
         $this->actingAs($creator)
             ->put(route('panel.slas.update'), $highOverNormal)
             ->assertSessionHasErrors('slas.high.value');
+
+        $this->assertDatabaseCount('slas', 0);
+    }
+
+    public function test_sla_priority_order_rejects_normal_greater_than_low(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create();
 
         // normal (96h) > low (72h)
         $normalOverLow = $this->validSlaPayload([
@@ -238,9 +245,7 @@ class SlaAccessTest extends TestCase
 
     public function test_sla_update_fails_with_invalid_values_units_or_company(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
 
         $response = $this->actingAs($creator)
             ->put(route('panel.slas.update'), [
@@ -263,10 +268,7 @@ class SlaAccessTest extends TestCase
 
     public function test_user_without_company_and_without_company_id_is_forbidden_on_update(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-            'company_id' => null,
-        ]);
+        $creator = $this->createCreator(['company_id' => null]);
 
         $response = $this->actingAs($creator)
             ->put(route('panel.slas.update'), $this->validSlaPayload());
@@ -290,9 +292,7 @@ class SlaAccessTest extends TestCase
 
     public function test_slas_index_falls_back_to_first_allowed_company_when_foreign_id_passed(): void
     {
-        $creator = User::factory()->create([
-            'level' => 'creator',
-        ]);
+        $creator = $this->createCreator();
 
         $firstCompany = Company::factory()->create(['name' => 'Alpha Company']);
         $secondCompany = Company::factory()->create(['name' => 'Beta Company']);
