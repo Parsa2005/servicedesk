@@ -53,6 +53,22 @@ class CustomerTicketTest extends TestCase
         return compact('company', 'department', 'category', 'customer', 'assignedStaff', 'otherStaff');
     }
 
+    private function createTicketForScenario(array $data, array $overrides = []): Ticket
+    {
+        return Ticket::create(array_merge([
+            'company_id'        => null,
+            'target_company_id' => $data['company']->id,
+            'user_id'           => $data['customer']->id,
+            'department_id'     => $data['department']->id,
+            'assigned_to'       => $data['assignedStaff']->id,
+            'category_id'       => $data['category']->id,
+            'priority'          => 'normal',
+            'subject'           => 'تیکت اختصاصی مشتری و کارمند',
+            'description'       => 'متن تیکت',
+            'status'            => 'open',
+        ], $overrides));
+    }
+
     public function test_customer_creates_ticket_assigned_to_single_staff_member(): void
     {
         Notification::fake();
@@ -81,36 +97,33 @@ class CustomerTicketTest extends TestCase
         ]);
     }
 
-    public function test_ticket_appears_in_index_for_customer_and_assigned_staff_only_when_customer_has_no_company(): void
+    public function test_customer_sees_own_ticket_in_index_when_having_no_company(): void
     {
         $data = $this->createScenarioData();
+        $ticket = $this->createTicketForScenario($data);
 
-        $ticket = Ticket::create([
-            'company_id'        => null,
-            'target_company_id' => $data['company']->id,
-            'user_id'           => $data['customer']->id,
-            'department_id'     => $data['department']->id,
-            'assigned_to'       => $data['assignedStaff']->id,
-            'category_id'       => $data['category']->id,
-            'priority'          => 'normal',
-            'subject'           => 'تیکت اختصاصی مشتری و کارمند',
-            'description'       => 'متن تیکت',
-            'status'            => 'open',
-        ]);
-
-        // مشتری تیکت خودش را می‌بیند
         $this->actingAs($data['customer'])
             ->getJson(route('user.tickets.index'))
             ->assertOk()
             ->assertJsonFragment(['id' => $ticket->id]);
+    }
 
-        // کارمندِ ارجاع‌شده تیکت را می‌بیند
+    public function test_assigned_staff_sees_ticket_in_index_when_customer_has_no_company(): void
+    {
+        $data = $this->createScenarioData();
+        $ticket = $this->createTicketForScenario($data);
+
         $this->actingAs($data['assignedStaff'])
             ->getJson(route('user.tickets.index'))
             ->assertOk()
             ->assertJsonFragment(['id' => $ticket->id]);
+    }
 
-        // کارمندِ دیگر که assigned_to نیست و تیکت company_id ندارد، در لیستش نمی‌بیند
+    public function test_other_staff_does_not_see_unassigned_customer_ticket_in_index(): void
+    {
+        $data = $this->createScenarioData();
+        $this->createTicketForScenario($data);
+
         $this->actingAs($data['otherStaff'])
             ->getJson(route('user.tickets.index'))
             ->assertOk()
@@ -122,18 +135,9 @@ class CustomerTicketTest extends TestCase
         Notification::fake();
 
         $data = $this->createScenarioData();
-
-        $ticket = Ticket::create([
-            'company_id'        => null,
-            'target_company_id' => $data['company']->id,
-            'user_id'           => $data['customer']->id,
-            'department_id'     => $data['department']->id,
-            'assigned_to'       => $data['assignedStaff']->id,
-            'category_id'       => $data['category']->id,
-            'priority'          => 'high',
-            'subject'           => 'پیگیری تیکت توسط کارمند',
-            'description'       => 'شرح مشکل',
-            'status'            => 'open',
+        $ticket = $this->createTicketForScenario($data, [
+            'priority' => 'high',
+            'subject'  => 'پیگیری تیکت توسط کارمند',
         ]);
 
         $response = $this->actingAs($data['assignedStaff'])
@@ -156,18 +160,10 @@ class CustomerTicketTest extends TestCase
     public function test_customer_can_close_ticket_after_resolution(): void
     {
         $data = $this->createScenarioData();
-
-        $ticket = Ticket::create([
-            'company_id'        => null,
-            'target_company_id' => $data['company']->id,
-            'user_id'           => $data['customer']->id,
-            'department_id'     => $data['department']->id,
-            'assigned_to'       => $data['assignedStaff']->id,
-            'category_id'       => $data['category']->id,
-            'priority'          => 'low',
-            'subject'           => 'بستن تیکت پس از پاسخ',
-            'description'       => 'توضیحات',
-            'status'            => 'in_progress',
+        $ticket = $this->createTicketForScenario($data, [
+            'priority' => 'low',
+            'subject'  => 'بستن تیکت پس از پاسخ',
+            'status'   => 'in_progress',
         ]);
 
         $response = $this->actingAs($data['customer'])
@@ -182,10 +178,9 @@ class CustomerTicketTest extends TestCase
         ]);
     }
 
-    public function test_store_ticket_fails_when_department_or_assigned_is_invalid(): void
+    public function test_store_ticket_fails_when_department_does_not_belong_to_target_company(): void
     {
         $data = $this->createScenarioData();
-
         $otherCompany = Company::factory()->create();
         $foreignDepartment = Department::create([
             'company_id' => $otherCompany->id,
@@ -193,13 +188,6 @@ class CustomerTicketTest extends TestCase
             'slug'       => 'foreign-dept-' . $otherCompany->id,
         ]);
 
-        $outsiderUser = User::factory()->create([
-            'level'         => 'user',
-            'company_id'    => $otherCompany->id,
-            'department_id' => $foreignDepartment->id,
-        ]);
-
-        // دپارتمان متعلق به شرکت مقصد نیست
         $this->actingAs($data['customer'])
             ->postJson(route('user.tickets.store'), [
                 'target_company_id' => $data['company']->id,
@@ -213,14 +201,31 @@ class CustomerTicketTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors(['department_id']);
 
-        // کاربر ارجاع‌شده خارج از هرم سازمانی شرکت مقصد است
+        $this->assertDatabaseCount('tickets', 0);
+    }
+
+    public function test_store_ticket_fails_when_assigned_user_or_priority_is_invalid(): void
+    {
+        $data = $this->createScenarioData();
+        $otherCompany = Company::factory()->create();
+        $foreignDepartment = Department::create([
+            'company_id' => $otherCompany->id,
+            'name'       => 'دپارتمان شرکت دیگر',
+            'slug'       => 'foreign-dept-' . $otherCompany->id,
+        ]);
+        $outsiderUser = User::factory()->create([
+            'level'         => 'user',
+            'company_id'    => $otherCompany->id,
+            'department_id' => $foreignDepartment->id,
+        ]);
+
         $this->actingAs($data['customer'])
             ->postJson(route('user.tickets.store'), [
                 'target_company_id' => $data['company']->id,
                 'department_id'     => $data['department']->id,
                 'assigned_to'       => $outsiderUser->id,
-                'category_id'       => $data['category']->id,
                 'priority'          => 'invalid-priority',
+                'category_id'       => $data['category']->id,
                 'subject'           => 'تست ارجاع اشتباه',
                 'message'           => 'متن پیام',
             ])
@@ -267,19 +272,7 @@ class CustomerTicketTest extends TestCase
             'level'      => 'user',
             'company_id' => $otherCompany->id,
         ]);
-
-        $ticket = Ticket::create([
-            'company_id'        => null,
-            'target_company_id' => $data['company']->id,
-            'user_id'           => $data['customer']->id,
-            'department_id'     => $data['department']->id,
-            'assigned_to'       => $data['assignedStaff']->id,
-            'category_id'       => $data['category']->id,
-            'priority'          => 'normal',
-            'subject'           => 'تیکت برای تست کامنت',
-            'description'       => 'متن تیکت',
-            'status'            => 'open',
-        ]);
+        $ticket = $this->createTicketForScenario($data, ['subject' => 'تیکت برای تست کامنت']);
 
         $this->actingAs($data['assignedStaff'])
             ->postJson(route('user.tickets.comments.store', $ticket), [
@@ -295,19 +288,7 @@ class CustomerTicketTest extends TestCase
     public function test_unauthorized_user_cannot_comment_on_ticket(): void
     {
         $data = $this->createScenarioData();
-
-        $ticket = Ticket::create([
-            'company_id'        => null,
-            'target_company_id' => $data['company']->id,
-            'user_id'           => $data['customer']->id,
-            'department_id'     => $data['department']->id,
-            'assigned_to'       => $data['assignedStaff']->id,
-            'category_id'       => $data['category']->id,
-            'priority'          => 'normal',
-            'subject'           => 'تیکت خصوصی',
-            'description'       => 'متن تیکت',
-            'status'            => 'open',
-        ]);
+        $ticket = $this->createTicketForScenario($data, ['subject' => 'تیکت خصوصی']);
 
         $this->actingAs($data['otherStaff'])
             ->postJson(route('user.tickets.comments.store', $ticket), [
@@ -319,18 +300,10 @@ class CustomerTicketTest extends TestCase
     public function test_closing_already_closed_ticket_returns_bad_request_json(): void
     {
         $data = $this->createScenarioData();
-
-        $ticket = Ticket::create([
-            'company_id'        => null,
-            'target_company_id' => $data['company']->id,
-            'user_id'           => $data['customer']->id,
-            'department_id'     => $data['department']->id,
-            'assigned_to'       => $data['assignedStaff']->id,
-            'category_id'       => $data['category']->id,
-            'priority'          => 'low',
-            'subject'           => 'تیکت بسته شده',
-            'description'       => 'متن تیکت',
-            'status'            => 'closed',
+        $ticket = $this->createTicketForScenario($data, [
+            'priority' => 'low',
+            'subject'  => 'تیکت بسته شده',
+            'status'   => 'closed',
         ]);
 
         $this->actingAs($data['customer'])
