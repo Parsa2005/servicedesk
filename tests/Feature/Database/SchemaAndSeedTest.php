@@ -44,7 +44,7 @@ class SchemaAndSeedTest extends TestCase
         }
     }
 
-    public function test_database_seeder_runs_cleanly_and_is_idempotent(): void
+    public function test_database_seeder_creates_creator_and_core_records(): void
     {
         $this->seed(DatabaseSeeder::class);
 
@@ -53,17 +53,21 @@ class SchemaAndSeedTest extends TestCase
             'Expected a seeded user with level [creator].'
         );
 
+        $this->assertGreaterThan(0, Role::count());
+        $this->assertGreaterThan(0, Permission::count());
+        $this->assertGreaterThan(0, TicketCategory::count());
+        $this->assertGreaterThan(0, User::count());
+    }
+
+    public function test_database_seeder_is_idempotent_on_second_run(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
         $rolesCount = Role::count();
         $permissionsCount = Permission::count();
         $categoriesCount = TicketCategory::count();
         $usersCount = User::count();
 
-        $this->assertGreaterThan(0, $rolesCount);
-        $this->assertGreaterThan(0, $permissionsCount);
-        $this->assertGreaterThan(0, $categoriesCount);
-        $this->assertGreaterThan(0, $usersCount);
-
-        // اجرای مجدد سیدر نباید رکورد تکراری بسازد یا خطا بدهد
         $this->seed(DatabaseSeeder::class);
 
         $this->assertSame($rolesCount, Role::count());
