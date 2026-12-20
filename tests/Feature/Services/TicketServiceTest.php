@@ -30,6 +30,12 @@ class TicketServiceTest extends TestCase
         $this->service = new TicketService();
     }
 
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
     private function makeDepartment(Company $company, string $suffix = 'dept'): Department
     {
         return Department::create([
@@ -47,9 +53,23 @@ class TicketServiceTest extends TestCase
         ]);
     }
 
-    public function test_create_ticket_uses_company_sla_and_stores_attachments(): void
+    private function createTicketFixture(Company $company, Department $department, TicketCategory $category, User $author, array $overrides = []): Ticket
     {
-        Storage::fake('local');
+        return Ticket::create(array_merge([
+            'company_id'        => $company->id,
+            'target_company_id' => $company->id,
+            'department_id'     => $department->id,
+            'category_id'       => $category->id,
+            'user_id'           => $author->id,
+            'subject'           => 'تیکت پشتیبانی',
+            'description'       => 'شرح مشکل',
+            'priority'          => 'normal',
+            'status'            => 'open',
+        ], $overrides));
+    }
+
+    public function test_create_ticket_sets_open_status_and_sla_due_at_from_company_sla(): void
+    {
         Carbon::setTestNow(Carbon::parse('2026-12-12 08:00:00'));
 
         $company = Company::factory()->create();
@@ -63,6 +83,30 @@ class TicketServiceTest extends TestCase
             'hours'      => 6,
         ]);
 
+        $request = Request::create('/tickets', 'POST', [
+            'target_company_id' => $company->id,
+            'department_id'     => $department->id,
+            'category_id'       => $category->id,
+            'priority'          => 'high',
+            'subject'           => 'خطای گزارش‌گیری',
+            'message'           => 'جزئیات خطا',
+        ]);
+
+        $ticket = $this->service->createTicket($request, $user);
+
+        $this->assertInstanceOf(Ticket::class, $ticket);
+        $this->assertSame('open', $ticket->status);
+        $this->assertSame('2026-12-12 14:00:00', Carbon::parse($ticket->sla_due_at)->format('Y-m-d H:i:s'));
+    }
+
+    public function test_create_ticket_stores_uploaded_attachments(): void
+    {
+        Storage::fake('local');
+
+        $company = Company::factory()->create();
+        $department = $this->makeDepartment($company);
+        $category = $this->makeCategory();
+        $user = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
         $file = UploadedFile::fake()->create('spec.pdf', 50);
 
         $request = Request::create('/tickets', 'POST', [
@@ -78,16 +122,11 @@ class TicketServiceTest extends TestCase
 
         $ticket = $this->service->createTicket($request, $user);
 
-        $this->assertInstanceOf(Ticket::class, $ticket);
-        $this->assertEquals('open', $ticket->status);
-        $this->assertEquals('2026-12-12 14:00:00', Carbon::parse($ticket->sla_due_at)->format('Y-m-d H:i:s'));
         $this->assertCount(1, $ticket->attachments);
         Storage::disk('local')->assertExists($ticket->attachments->first()->file_path);
-
-        Carbon::setTestNow();
     }
 
-    public function test_update_ticket_resets_sla_reminder_step_and_updates_fields(): void
+    public function test_update_ticket_updates_fields_and_recalculates_sla_due_at(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-12-12 09:00:00'));
 
@@ -96,16 +135,37 @@ class TicketServiceTest extends TestCase
         $category = $this->makeCategory();
         $user = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
 
-        $ticket = Ticket::create([
-            'company_id'             => $company->id,
-            'target_company_id'      => $company->id,
-            'department_id'          => $department->id,
-            'category_id'            => $category->id,
-            'user_id'                => $user->id,
-            'subject'                => 'موضوع اولیه',
-            'description'            => 'شرح اولیه',
-            'priority'               => 'low',
-            'status'                 => 'open',
+        $ticket = $this->createTicketFixture($company, $department, $category, $user, [
+            'subject'     => 'موضوع اولیه',
+            'description' => 'شرح اولیه',
+            'priority'    => 'low',
+        ]);
+
+        $request = Request::create('/tickets/' . $ticket->id, 'PUT', [
+            'target_company_id' => $company->id,
+            'department_id'     => $department->id,
+            'category_id'       => $category->id,
+            'priority'          => 'critical',
+            'subject'           => 'موضوع جدید',
+            'message'           => 'شرح جدید',
+        ]);
+
+        $this->service->updateTicket($request, $ticket);
+        $ticket->refresh();
+
+        $this->assertSame('موضوع جدید', $ticket->subject);
+        $this->assertSame('شرح جدید', $ticket->description);
+        $this->assertSame('2026-12-12 11:00:00', Carbon::parse($ticket->sla_due_at)->format('Y-m-d H:i:s'));
+    }
+
+    public function test_update_ticket_resets_sla_reminder_step_and_timestamp(): void
+    {
+        $company = Company::factory()->create();
+        $department = $this->makeDepartment($company);
+        $category = $this->makeCategory();
+        $user = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
+
+        $ticket = $this->createTicketFixture($company, $department, $category, $user, [
             'last_sla_reminder_step' => 2,
             'last_sla_reminder_at'   => now()->subMinutes(10),
         ]);
@@ -122,26 +182,16 @@ class TicketServiceTest extends TestCase
         $this->service->updateTicket($request, $ticket);
         $ticket->refresh();
 
-        $this->assertEquals('موضوع جدید', $ticket->subject);
-        $this->assertEquals('شرح جدید', $ticket->description);
-        $this->assertEquals(-1, (int) $ticket->last_sla_reminder_step);
+        $this->assertSame(-1, (int) $ticket->last_sla_reminder_step);
         $this->assertNull($ticket->last_sla_reminder_at);
-        $this->assertEquals('2026-12-12 11:00:00', Carbon::parse($ticket->sla_due_at)->format('Y-m-d H:i:s'));
-
-        Carbon::setTestNow();
     }
 
-    public function test_add_comment_updates_assigned_status_and_sends_notifications(): void
+    public function test_add_comment_updates_assigned_user_and_status_with_log_message(): void
     {
         Notification::fake();
-        Storage::fake('local');
 
         $company = Company::factory()->create(['name' => 'شرکت اصلی']);
-        $department = Department::create([
-            'company_id' => $company->id,
-            'name'       => 'فنی',
-            'slug'       => 'tech-' . uniqid(),
-        ]);
+        $department = $this->makeDepartment($company, 'tech');
         $category = $this->makeCategory();
 
         $author = User::factory()->create(['name' => 'کاربر شاکی', 'level' => 'user', 'company_id' => $company->id]);
@@ -153,18 +203,39 @@ class TicketServiceTest extends TestCase
             'department_id' => $department->id,
         ]);
 
-        $ticket = Ticket::create([
-            'company_id'        => $company->id,
-            'target_company_id' => $company->id,
-            'department_id'     => $department->id,
-            'category_id'       => $category->id,
-            'user_id'           => $author->id,
-            'subject'           => 'تیکت پشتیبانی',
-            'description'       => 'شرح مشکل',
-            'priority'          => 'normal',
-            'status'            => 'open',
+        $ticket = $this->createTicketFixture($company, $department, $category, $author);
+
+        $request = Request::create('/tickets/' . $ticket->id . '/comments', 'POST', [
+            'body'        => 'بررسی انجام شد',
+            'assigned_to' => $newAssignee->id,
         ]);
 
+        [$updatedTicket, $comment] = $this->service->addComment($request, $ticket, $staff);
+
+        $this->assertSame('in_progress', $updatedTicket->status);
+        $this->assertSame((int) $newAssignee->id, (int) $updatedTicket->assigned_to);
+        $this->assertStringContainsString('ارجاع سیستم', $comment->message);
+    }
+
+    public function test_add_comment_stores_attachments_and_notifies_participants(): void
+    {
+        Notification::fake();
+        Storage::fake('local');
+
+        $company = Company::factory()->create(['name' => 'شرکت اصلی']);
+        $department = $this->makeDepartment($company, 'tech');
+        $category = $this->makeCategory();
+
+        $author = User::factory()->create(['name' => 'کاربر شاکی', 'level' => 'user', 'company_id' => $company->id]);
+        $staff = User::factory()->create(['name' => 'پشتیبان یک', 'level' => 'user', 'company_id' => $company->id]);
+        $newAssignee = User::factory()->create([
+            'name'          => 'کارشناس دو',
+            'level'         => 'user',
+            'company_id'    => $company->id,
+            'department_id' => $department->id,
+        ]);
+
+        $ticket = $this->createTicketFixture($company, $department, $category, $author);
         $attachment = UploadedFile::fake()->create('log.txt', 10);
 
         $request = Request::create('/tickets/' . $ticket->id . '/comments', 'POST', [
@@ -174,11 +245,8 @@ class TicketServiceTest extends TestCase
             'attachments' => [$attachment],
         ]);
 
-        [$updatedTicket, $comment] = $this->service->addComment($request, $ticket, $staff);
+        [, $comment] = $this->service->addComment($request, $ticket, $staff);
 
-        $this->assertEquals('in_progress', $updatedTicket->status);
-        $this->assertEquals((int) $newAssignee->id, (int) $updatedTicket->assigned_to);
-        $this->assertStringContainsString('ارجاع سیستم', $comment->message);
         $this->assertCount(1, $comment->attachments);
         Storage::disk('local')->assertExists($comment->attachments->first()->file_path);
 

@@ -32,29 +32,59 @@ class RoleServiceTest extends TestCase
         ]);
     }
 
-    public function test_creator_gets_all_companies_and_grouped_permissions(): void
+    public function test_creator_gets_all_companies_for_form(): void
     {
         $creator = User::factory()->create(['level' => 'creator']);
         $companyA = Company::factory()->create(['name' => 'شرکت الف']);
         $companyB = Company::factory()->create(['name' => 'شرکت ب']);
 
+        $companies = $this->service->getCompaniesForForm($creator);
+
+        $this->assertTrue($companies->contains('id', $companyA->id));
+        $this->assertTrue($companies->contains('id', $companyB->id));
+    }
+
+    public function test_get_grouped_permissions_groups_by_module(): void
+    {
         $permA = $this->makePermission('tickets.view', 'tickets');
         $permB = $this->makePermission('users.index', 'users');
 
-        $companies = $this->service->getCompaniesForForm($creator);
-        $this->assertTrue($companies->contains('id', $companyA->id));
-        $this->assertTrue($companies->contains('id', $companyB->id));
-
         $grouped = $this->service->getGroupedPermissions();
+
         $this->assertTrue($grouped->has('tickets'));
         $this->assertTrue($grouped->has('users'));
         $this->assertTrue($grouped['tickets']->contains('id', $permA->id));
         $this->assertTrue($grouped['users']->contains('id', $permB->id));
     }
 
-    public function test_get_paginated_roles_filters_global_roles_for_creator_and_scopes_for_regular_user(): void
+    public function test_get_paginated_roles_filters_global_roles_for_creator(): void
     {
         $creator = User::factory()->create(['level' => 'creator']);
+        $companyA = Company::factory()->create();
+
+        $globalRole = Role::create([
+            'company_id' => null,
+            'name'       => 'نقش عمومی',
+            'slug'       => 'global-role-' . uniqid(),
+        ]);
+
+        Role::create([
+            'company_id' => $companyA->id,
+            'name'       => 'نقش شرکت الف',
+            'slug'       => 'role-a-' . uniqid(),
+        ]);
+
+        $paginator = $this->service->getPaginatedRoles(
+            Request::create('/panel/roles', 'GET', ['company_id' => 'global']),
+            $creator
+        );
+
+        $this->assertCount(1, $paginator->items());
+        $this->assertEquals($globalRole->id, $paginator->first()->id);
+    }
+
+    public function test_get_paginated_roles_scopes_to_company_for_regular_user(): void
+    {
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
 
@@ -81,18 +111,12 @@ class RoleServiceTest extends TestCase
             'slug'       => 'role-b-' . uniqid(),
         ]);
 
-        $globalPaginator = $this->service->getPaginatedRoles(
-            Request::create('/panel/roles', 'GET', ['company_id' => 'global']),
-            $creator
-        );
-        $this->assertCount(1, $globalPaginator->items());
-        $this->assertEquals($globalRole->id, $globalPaginator->first()->id);
-
-        $userPaginator = $this->service->getPaginatedRoles(
+        $paginator = $this->service->getPaginatedRoles(
             Request::create('/panel/roles', 'GET'),
             $regularUser
         );
-        $ids = collect($userPaginator->items())->pluck('id')->all();
+
+        $ids = collect($paginator->items())->pluck('id')->all();
         $this->assertContains($roleA->id, $ids);
         $this->assertNotContains($roleB->id, $ids);
         $this->assertNotContains($globalRole->id, $ids);
@@ -116,7 +140,22 @@ class RoleServiceTest extends TestCase
         $this->assertEquals((int) $companyA->id, $resolved);
     }
 
-    public function test_create_update_and_delete_role_syncs_and_detaches_permissions(): void
+    public function test_create_role_saves_record_and_attaches_permissions(): void
+    {
+        $company = Company::factory()->create();
+        $perm1 = $this->makePermission('roles.view', 'roles');
+
+        $role = $this->service->createRole([
+            'name'       => 'مدیر محتوا',
+            'slug'       => 'content-manager-' . uniqid(),
+            'company_id' => $company->id,
+        ], [$perm1->id]);
+
+        $this->assertDatabaseHas('roles', ['id' => $role->id, 'name' => 'مدیر محتوا']);
+        $this->assertTrue($role->permissions()->where('permissions.id', $perm1->id)->exists());
+    }
+
+    public function test_update_role_updates_attributes_and_syncs_permissions(): void
     {
         $company = Company::factory()->create();
         $perm1 = $this->makePermission('roles.view', 'roles');
@@ -128,9 +167,6 @@ class RoleServiceTest extends TestCase
             'company_id' => $company->id,
         ], [$perm1->id]);
 
-        $this->assertDatabaseHas('roles', ['id' => $role->id, 'name' => 'مدیر محتوا']);
-        $this->assertTrue($role->permissions()->where('permissions.id', $perm1->id)->exists());
-
         $this->service->updateRole($role, [
             'name'       => 'مدیر ارشد محتوا',
             'slug'       => $role->slug,
@@ -141,6 +177,20 @@ class RoleServiceTest extends TestCase
         $this->assertEquals('مدیر ارشد محتوا', $role->name);
         $this->assertFalse($role->permissions()->where('permissions.id', $perm1->id)->exists());
         $this->assertTrue($role->permissions()->where('permissions.id', $perm2->id)->exists());
+    }
+
+    public function test_delete_role_removes_role_and_detaches_relations(): void
+    {
+        $company = Company::factory()->create();
+        $perm1 = $this->makePermission('roles.view', 'roles');
+        $user = User::factory()->create(['company_id' => $company->id]);
+
+        $role = $this->service->createRole([
+            'name'       => 'مدیر محتوا',
+            'slug'       => 'content-manager-' . uniqid(),
+            'company_id' => $company->id,
+        ], [$perm1->id]);
+        $role->users()->attach($user->id);
 
         $this->service->deleteRole($role);
 
