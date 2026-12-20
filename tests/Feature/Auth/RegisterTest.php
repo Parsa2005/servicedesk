@@ -11,96 +11,92 @@ class RegisterTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_register_page_can_be_rendered(): void
+    private function validPayload(array $overrides = []): array
     {
-        $response = $this->get('/register');
-
-        $response->assertStatus(200);
-        $response->assertViewIs('auth.register');
+        return array_merge([
+            'name'                  => 'سارا رضایی',
+            'email'                 => 'sara@example.com',
+            'password'              => 'Secret@1234',
+            'password_confirmation' => 'Secret@1234',
+        ], $overrides);
     }
 
-    public function test_register_validation_requires_name_email_and_password(): void
+    public function test_register_page_can_be_rendered(): void
     {
-        $response = $this->post('/register', []);
+        $this->get('/register')
+            ->assertOk()
+            ->assertViewIs('auth.register');
+    }
 
-        $response->assertSessionHasErrors([
-            'name'     => 'نام الزامی است.',
-            'email'    => 'ایمیل الزامی است.',
-            'password' => 'رمز عبور الزامی است.',
-        ]);
+    public function test_register_requires_mandatory_fields(): void
+    {
+        $this->post('/register', [])
+            ->assertSessionHasErrors([
+                'name'     => 'نام الزامی است.',
+                'email'    => 'ایمیل الزامی است.',
+                'password' => 'رمز عبور الزامی است.',
+            ]);
+
         $this->assertDatabaseCount('users', 0);
     }
 
     public function test_register_fails_when_email_is_already_taken(): void
     {
-        User::factory()->create([
+        User::factory()->create(['email' => 'taken@example.com']);
+
+        $this->post('/register', $this->validPayload([
             'email' => 'taken@example.com',
-        ]);
-
-        $response = $this->post('/register', [
-            'name'                  => 'کاربر جدید',
-            'email'                 => 'taken@example.com',
-            'password'              => 'Secret@1234',
-            'password_confirmation' => 'Secret@1234',
-        ]);
-
-        $response->assertSessionHasErrors([
+        ]))->assertSessionHasErrors([
             'email' => 'این ایمیل قبلاً ثبت شده است.',
         ]);
+
         $this->assertDatabaseCount('users', 1);
     }
 
-    public function test_register_fails_when_password_is_too_short_or_unconfirmed(): void
+    public function test_register_fails_when_password_is_too_short(): void
     {
-        $shortResponse = $this->post('/register', [
-            'name'                  => 'کاربر جدید',
-            'email'                 => 'short@example.com',
+        $this->post('/register', $this->validPayload([
             'password'              => '1234567',
             'password_confirmation' => '1234567',
-        ]);
-        $shortResponse->assertSessionHasErrors([
+        ]))->assertSessionHasErrors([
             'password' => 'رمز عبور باید حداقل ۸ کاراکتر باشد.',
         ]);
 
-        $mismatchResponse = $this->post('/register', [
-            'name'                  => 'کاربر جدید',
-            'email'                 => 'mismatch@example.com',
+        $this->assertDatabaseCount('users', 0);
+    }
+
+    public function test_register_fails_when_password_is_unconfirmed(): void
+    {
+        $this->post('/register', $this->validPayload([
             'password'              => 'Secret@1234',
             'password_confirmation' => 'Different@1234',
-        ]);
-        $mismatchResponse->assertSessionHasErrors([
+        ]))->assertSessionHasErrors([
             'password' => 'تکرار رمز عبور مطابقت ندارد.',
         ]);
 
         $this->assertDatabaseCount('users', 0);
     }
 
-    public function test_user_can_register_and_is_redirected_to_login(): void
+    public function test_user_can_register_successfully(): void
     {
-        $password = 'Secret@1234';
+        $payload = $this->validPayload();
 
-        $response = $this->post('/register', [
-            'name'                  => 'سارا رضایی',
-            'email'                 => 'sara@example.com',
-            'password'              => $password,
-            'password_confirmation' => $password,
-        ]);
-
-        $response->assertRedirect(route('login'));
-        $response->assertSessionHas(
-            'success',
-            'شما با موفقیت ثبت نام کردید حالا می‌توانید وارد شوید.'
-        );
+        $this->post('/register', $payload)
+            ->assertRedirect(route('login'))
+            ->assertSessionHas(
+                'success',
+                'شما با موفقیت ثبت نام کردید حالا می‌توانید وارد شوید.'
+            );
 
         $this->assertDatabaseHas('users', [
-            'name'  => 'سارا رضایی',
-            'email' => 'sara@example.com',
+            'name'  => $payload['name'],
+            'email' => $payload['email'],
             'level' => 'user',
         ]);
 
-        $user = User::where('email', 'sara@example.com')->first();
-        $this->assertNotNull($user);
-        $this->assertTrue(Hash::check($password, $user->password));
+        $user = User::where('email', $payload['email'])->firstOrFail();
+
+        $this->assertTrue(Hash::check($payload['password'], $user->password));
         $this->assertGuest();
     }
 }
