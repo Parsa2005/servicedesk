@@ -82,12 +82,18 @@ class UserModelTest extends TestCase
         $this->assertTrue($creator->isCreator());
     }
 
-    public function test_user_resolves_company_department_and_roles(): void
+    public function test_user_resolves_company_and_department_relationships(): void
     {
-        ['company' => $company, 'department' => $department, 'creator' => $creator, 'role' => $role] = $this->createUserWithRelations();
+        ['company' => $company, 'department' => $department, 'creator' => $creator] = $this->createUserWithRelations();
 
         $this->assertTrue($creator->company->is($company));
         $this->assertTrue($creator->department->is($department));
+    }
+
+    public function test_user_resolves_roles_relationship(): void
+    {
+        ['creator' => $creator, 'role' => $role] = $this->createUserWithRelations();
+
         $this->assertTrue($creator->roles->contains('id', $role->id));
     }
 

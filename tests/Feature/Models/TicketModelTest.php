@@ -56,20 +56,32 @@ class TicketModelTest extends TestCase
         $this->assertMatchesRegularExpression('/^TICK-[A-Z0-9]{8}$/', $ticket->tracking_code);
     }
 
-    public function test_ticket_resolves_company_and_department_relationships(): void
+    public function test_ticket_resolves_company_and_target_company_relationships(): void
     {
-        ['company' => $company, 'targetCompany' => $targetCompany, 'department' => $department, 'ticket' => $ticket] = $this->createTicketGraph();
+        ['company' => $company, 'targetCompany' => $targetCompany, 'ticket' => $ticket] = $this->createTicketGraph();
 
         $this->assertTrue($ticket->company->is($company));
         $this->assertTrue($ticket->targetCompany->is($targetCompany));
+    }
+
+    public function test_ticket_resolves_department_relationship(): void
+    {
+        ['department' => $department, 'ticket' => $ticket] = $this->createTicketGraph();
+
         $this->assertTrue($ticket->department->is($department));
     }
 
-    public function test_ticket_resolves_category_and_user_relationships(): void
+    public function test_ticket_resolves_category_relationship(): void
     {
-        ['category' => $category, 'owner' => $owner, 'assigned' => $assigned, 'ticket' => $ticket] = $this->createTicketGraph();
+        ['category' => $category, 'ticket' => $ticket] = $this->createTicketGraph();
 
         $this->assertTrue($ticket->category->is($category));
+    }
+
+    public function test_ticket_resolves_user_and_assigned_relationships(): void
+    {
+        ['owner' => $owner, 'assigned' => $assigned, 'ticket' => $ticket] = $this->createTicketGraph();
+
         $this->assertTrue($ticket->user->is($owner));
         $this->assertTrue($ticket->assigned->is($assigned));
     }

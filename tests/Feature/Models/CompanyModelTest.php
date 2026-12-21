@@ -64,12 +64,18 @@ class CompanyModelTest extends TestCase
         $this->assertTrue($grandChild->getRootCompany()->is($root));
     }
 
-    public function test_can_interact_with_respects_hierarchy_and_foreign_companies(): void
+    public function test_can_interact_with_allows_ancestor_and_parent_companies(): void
     {
-        ['root' => $root, 'child' => $child, 'grandChild' => $grandChild, 'foreignRoot' => $foreignRoot] = $this->createHierarchy();
+        ['root' => $root, 'child' => $child, 'grandChild' => $grandChild] = $this->createHierarchy();
 
         $this->assertTrue($grandChild->canInteractWith($root));
         $this->assertTrue($grandChild->canInteractWith($child));
+    }
+
+    public function test_can_interact_with_denies_foreign_company(): void
+    {
+        ['grandChild' => $grandChild, 'foreignRoot' => $foreignRoot] = $this->createHierarchy();
+
         $this->assertFalse($grandChild->canInteractWith($foreignRoot));
     }
 
