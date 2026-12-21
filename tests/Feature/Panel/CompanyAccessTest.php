@@ -157,13 +157,35 @@ class CompanyAccessTest extends TestCase
         $response->assertForbidden();
     }
 
-    public function test_admin_with_permission_sees_only_companies_in_scope(): void
+    public function test_admin_with_permission_sees_own_and_child_companies(): void
     {
         $rootCompany = Company::factory()->create(['name' => 'Root Group']);
         $childCompany = Company::factory()->create([
             'name' => 'Child Branch',
             'parent_id' => $rootCompany->id,
         ]);
+
+        $admin = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $rootCompany->id,
+        ]);
+
+        $this->givePermissionToAdmin($admin, 'companies.index');
+
+        $response = $this->actingAs($admin)->get(route('panel.companies.index'));
+
+        $response->assertOk()
+            ->assertViewHas('companies', function ($companies) use ($rootCompany, $childCompany) {
+                $ids = $companies->pluck('id')->all();
+
+                return in_array($rootCompany->id, $ids, true)
+                    && in_array($childCompany->id, $ids, true);
+            });
+    }
+
+    public function test_admin_with_permission_does_not_see_foreign_company(): void
+    {
+        $rootCompany = Company::factory()->create(['name' => 'Root Group']);
         $foreignCompany = Company::factory()->create(['name' => 'Foreign Corp']);
 
         $admin = User::factory()->create([
@@ -176,12 +198,8 @@ class CompanyAccessTest extends TestCase
         $response = $this->actingAs($admin)->get(route('panel.companies.index'));
 
         $response->assertOk()
-            ->assertViewHas('companies', function ($companies) use ($rootCompany, $childCompany, $foreignCompany) {
-                $ids = $companies->pluck('id')->all();
-
-                return in_array($rootCompany->id, $ids, true)
-                    && in_array($childCompany->id, $ids, true)
-                    && !in_array($foreignCompany->id, $ids, true);
+            ->assertViewHas('companies', function ($companies) use ($foreignCompany) {
+                return !in_array($foreignCompany->id, $companies->pluck('id')->all(), true);
             });
     }
 
@@ -334,7 +352,7 @@ class CompanyAccessTest extends TestCase
             ->assertSessionHasErrors(['parent_id']);
     }
 
-    public function test_company_creation_auto_generates_slug_and_casts_is_active(): void
+    public function test_company_creation_auto_generates_slug(): void
     {
         $creator = $this->createCreator();
 
@@ -349,6 +367,22 @@ class CompanyAccessTest extends TestCase
         $this->assertDatabaseHas('companies', [
             'name' => 'Cloud Core Systems',
             'slug' => 'cloud-core-systems',
+        ]);
+    }
+
+    public function test_company_creation_defaults_is_active_to_false(): void
+    {
+        $creator = $this->createCreator();
+
+        $response = $this->actingAs($creator)
+            ->post(route('panel.companies.store'), [
+                'name' => 'Cloud Core Systems',
+            ]);
+
+        $response->assertRedirect(route('panel.companies.index'));
+
+        $this->assertDatabaseHas('companies', [
+            'name' => 'Cloud Core Systems',
             'is_active' => 0,
         ]);
     }

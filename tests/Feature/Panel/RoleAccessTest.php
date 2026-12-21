@@ -73,7 +73,7 @@ class RoleAccessTest extends TestCase
         $response->assertForbidden();
     }
 
-    public function test_creator_can_create_role_and_sync_permissions(): void
+    public function test_creator_can_create_role(): void
     {
         $creator = $this->createCreator();
         $company = Company::factory()->create();
@@ -100,6 +100,30 @@ class RoleAccessTest extends TestCase
             'slug' => $slug,
             'company_id' => $company->id,
         ]);
+    }
+
+    public function test_creator_can_sync_permissions_when_creating_role(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create();
+        $permission = Permission::create([
+            'name' => 'roles.index',
+            'slug' => 'roles.index',
+            'display_name' => 'مشاهده لیست نقش‌ها',
+            'group' => 'roles',
+        ]);
+
+        $slug = 'support-lead-' . Str::random(4);
+
+        $response = $this->actingAs($creator)
+            ->post(route('panel.roles.store'), [
+                'name' => 'Support Lead',
+                'slug' => $slug,
+                'company_id' => $company->id,
+                'permissions' => [$permission->id],
+            ]);
+
+        $response->assertRedirect(route('panel.roles.index'));
 
         $role = Role::where('slug', $slug)->where('company_id', $company->id)->firstOrFail();
         $this->assertTrue($role->permissions->contains($permission->id));
@@ -244,11 +268,10 @@ class RoleAccessTest extends TestCase
         ]);
     }
 
-    public function test_admin_with_view_permission_sees_only_own_and_descendant_company_roles(): void
+    public function test_admin_with_view_permission_sees_own_and_descendant_company_roles(): void
     {
         $ownCompany = Company::factory()->create();
         $childCompany = Company::factory()->create(['parent_id' => $ownCompany->id]);
-        $foreignCompany = Company::factory()->create();
 
         $admin = User::factory()->create([
             'level' => 'admin',
@@ -259,17 +282,37 @@ class RoleAccessTest extends TestCase
 
         $ownRole = Role::create(['name' => 'Own Role', 'slug' => 'own-role', 'company_id' => $ownCompany->id]);
         $childRole = Role::create(['name' => 'Child Role', 'slug' => 'child-role', 'company_id' => $childCompany->id]);
+
+        $response = $this->actingAs($admin)->get(route('panel.roles.index'));
+
+        $response->assertOk()
+            ->assertViewHas('roles', function ($roles) use ($ownRole, $childRole) {
+                $ids = $roles->pluck('id')->all();
+
+                return in_array($ownRole->id, $ids, true)
+                    && in_array($childRole->id, $ids, true);
+            });
+    }
+
+    public function test_admin_with_view_permission_does_not_see_foreign_company_role(): void
+    {
+        $ownCompany = Company::factory()->create();
+        $foreignCompany = Company::factory()->create();
+
+        $admin = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $ownCompany->id,
+        ]);
+
+        $this->attachRoleWithPermission($admin, 'role-viewer', 'roles.index', $ownCompany->id);
+
         $foreignRole = Role::create(['name' => 'Foreign Role', 'slug' => 'foreign-role', 'company_id' => $foreignCompany->id]);
 
         $response = $this->actingAs($admin)->get(route('panel.roles.index'));
 
         $response->assertOk()
-            ->assertViewHas('roles', function ($roles) use ($ownRole, $childRole, $foreignRole) {
-                $ids = $roles->pluck('id')->all();
-
-                return in_array($ownRole->id, $ids, true)
-                    && in_array($childRole->id, $ids, true)
-                    && !in_array($foreignRole->id, $ids, true);
+            ->assertViewHas('roles', function ($roles) use ($foreignRole) {
+                return !in_array($foreignRole->id, $roles->pluck('id')->all(), true);
             });
     }
 

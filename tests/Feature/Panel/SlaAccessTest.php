@@ -30,6 +30,18 @@ class SlaAccessTest extends TestCase
         $user->roles()->syncWithoutDetaching([$role->id]);
     }
 
+    private function createCompanyManager(?Company $company = null): User
+    {
+        $manager = User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $company?->id,
+        ]);
+
+        $this->attachCompanyManagerRole($manager);
+
+        return $manager;
+    }
+
     private function validSlaPayload(array $overrides = []): array
     {
         return array_replace_recursive([
@@ -76,32 +88,47 @@ class SlaAccessTest extends TestCase
         $response->assertForbidden();
     }
 
-    public function test_company_manager_can_update_own_company_slas(): void
+    public function test_company_manager_can_update_own_company_critical_sla(): void
     {
         $company = Company::factory()->create();
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $company->id,
-        ]);
-        $this->attachCompanyManagerRole($manager);
+        $manager = $this->createCompanyManager($company);
 
         $response = $this->actingAs($manager)
             ->put(route('panel.slas.update'), $this->validSlaPayload());
 
         $response->assertRedirect(route('panel.slas.index', ['company_id' => $company->id]));
-
         $this->assertDatabaseHas('slas', [
             'company_id' => $company->id,
             'priority'   => 'critical',
             'hours'      => 2,
         ]);
+    }
 
+    public function test_company_manager_can_update_own_company_normal_sla(): void
+    {
+        $company = Company::factory()->create();
+        $manager = $this->createCompanyManager($company);
+
+        $response = $this->actingAs($manager)
+            ->put(route('panel.slas.update'), $this->validSlaPayload());
+
+        $response->assertRedirect(route('panel.slas.index', ['company_id' => $company->id]));
         $this->assertDatabaseHas('slas', [
             'company_id' => $company->id,
             'priority'   => 'normal',
             'hours'      => 48,
         ]);
+    }
 
+    public function test_company_manager_can_update_own_company_low_sla(): void
+    {
+        $company = Company::factory()->create();
+        $manager = $this->createCompanyManager($company);
+
+        $response = $this->actingAs($manager)
+            ->put(route('panel.slas.update'), $this->validSlaPayload());
+
+        $response->assertRedirect(route('panel.slas.index', ['company_id' => $company->id]));
         $this->assertDatabaseHas('slas', [
             'company_id' => $company->id,
             'priority'   => 'low',
@@ -113,12 +140,7 @@ class SlaAccessTest extends TestCase
     {
         $ownCompany = Company::factory()->create();
         $otherCompany = Company::factory()->create();
-
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $ownCompany->id,
-        ]);
-        $this->attachCompanyManagerRole($manager);
+        $manager = $this->createCompanyManager($ownCompany);
 
         $payload = $this->validSlaPayload([
             'company_id' => $otherCompany->id,
@@ -172,7 +194,7 @@ class SlaAccessTest extends TestCase
         $this->assertDatabaseCount('slas', 0);
     }
 
-    public function test_updating_existing_slas_overwrites_instead_of_duplicating(): void
+    public function test_updating_existing_slas_does_not_duplicate_records(): void
     {
         $creator = $this->createCreator();
         $company = Company::factory()->create();
@@ -190,6 +212,25 @@ class SlaAccessTest extends TestCase
 
         $response->assertRedirect();
         $this->assertDatabaseCount('slas', 4);
+    }
+
+    public function test_updating_existing_slas_overwrites_hours(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create();
+
+        Sla::create([
+            'company_id' => $company->id,
+            'priority'   => 'critical',
+            'hours'      => 5,
+        ]);
+
+        $response = $this->actingAs($creator)
+            ->put(route('panel.slas.update'), $this->validSlaPayload([
+                'company_id' => $company->id,
+            ]));
+
+        $response->assertRedirect();
         $this->assertDatabaseHas('slas', [
             'company_id' => $company->id,
             'priority'   => 'critical',
@@ -278,11 +319,7 @@ class SlaAccessTest extends TestCase
 
     public function test_slas_index_redirects_to_dashboard_when_no_company_in_scope(): void
     {
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => null,
-        ]);
-        $this->attachCompanyManagerRole($manager);
+        $manager = $this->createCompanyManager();
 
         $response = $this->actingAs($manager)->get(route('panel.slas.index'));
 

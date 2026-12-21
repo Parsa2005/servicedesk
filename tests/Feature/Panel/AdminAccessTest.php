@@ -41,6 +41,18 @@ class AdminAccessTest extends TestCase
         ]);
     }
 
+    private function createAdmin(?int $companyId = null): User
+    {
+        $company = $companyId !== null
+            ? Company::findOrFail($companyId)
+            : Company::factory()->create();
+
+        return User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $company->id,
+        ]);
+    }
+
     public function test_guest_cannot_access_users_index(): void
     {
         $response = $this->get(route('panel.users.index'));
@@ -61,18 +73,36 @@ class AdminAccessTest extends TestCase
 
     public function test_admin_without_permission_cannot_view_users_index(): void
     {
-        $company = Company::factory()->create();
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $company->id,
-        ]);
+        $admin = $this->createAdmin();
 
         $response = $this->actingAs($admin)->get(route('panel.users.index'));
 
         $response->assertForbidden();
     }
 
-    public function test_creator_can_promote_user_to_admin_and_assign_roles(): void
+    public function test_creator_can_promote_user_to_admin(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create();
+        $targetUser = User::factory()->create([
+            'level' => 'user',
+            'company_id' => $company->id,
+        ]);
+
+        $response = $this->actingAs($creator)
+            ->put(route('panel.users.update', $targetUser), [
+                'level' => 'admin',
+                'roles' => [],
+            ]);
+
+        $response->assertRedirect(route('panel.users.index'));
+        $this->assertDatabaseHas('users', [
+            'id' => $targetUser->id,
+            'level' => 'admin',
+        ]);
+    }
+
+    public function test_creator_can_assign_roles_to_promoted_user(): void
     {
         $creator = $this->createCreator();
         $company = Company::factory()->create();
@@ -91,11 +121,6 @@ class AdminAccessTest extends TestCase
             ]);
 
         $response->assertRedirect(route('panel.users.index'));
-
-        $this->assertDatabaseHas('users', [
-            'id' => $targetUser->id,
-            'level' => 'admin',
-        ]);
 
         $freshUser = $targetUser->fresh();
         $this->assertTrue($freshUser->roles->contains($roleA->id));
@@ -130,14 +155,34 @@ class AdminAccessTest extends TestCase
         $this->assertCount(0, $targetUser->fresh()->roles);
     }
 
-    public function test_admin_with_edit_permission_can_update_user_in_own_company(): void
+    public function test_admin_with_edit_permission_can_update_user_level_in_own_company(): void
     {
         $company = Company::factory()->create();
-        $admin = User::factory()->create([
-            'level' => 'admin',
+        $admin = $this->createAdmin($company->id);
+        $this->attachRoleWithPermission($admin, 'user-admin', 'users.edit');
+
+        $targetUser = User::factory()->create([
+            'level' => 'user',
             'company_id' => $company->id,
         ]);
 
+        $response = $this->actingAs($admin)
+            ->put(route('panel.users.update', $targetUser), [
+                'level' => 'admin',
+                'roles' => [],
+            ]);
+
+        $response->assertRedirect(route('panel.users.index'));
+        $this->assertDatabaseHas('users', [
+            'id' => $targetUser->id,
+            'level' => 'admin',
+        ]);
+    }
+
+    public function test_admin_with_edit_permission_can_assign_role_in_own_company(): void
+    {
+        $company = Company::factory()->create();
+        $admin = $this->createAdmin($company->id);
         $this->attachRoleWithPermission($admin, 'user-admin', 'users.edit');
 
         $targetUser = User::factory()->create([
@@ -154,10 +199,6 @@ class AdminAccessTest extends TestCase
             ]);
 
         $response->assertRedirect(route('panel.users.index'));
-        $this->assertDatabaseHas('users', [
-            'id' => $targetUser->id,
-            'level' => 'admin',
-        ]);
         $this->assertTrue($targetUser->fresh()->roles->contains($role->id));
     }
 
@@ -166,11 +207,7 @@ class AdminAccessTest extends TestCase
         $ownCompany = Company::factory()->create();
         $otherCompany = Company::factory()->create();
 
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $ownCompany->id,
-        ]);
-
+        $admin = $this->createAdmin($ownCompany->id);
         $this->attachRoleWithPermission($admin, 'user-admin', 'users.edit');
 
         $foreignUser = User::factory()->create([
@@ -191,16 +228,38 @@ class AdminAccessTest extends TestCase
         ]);
     }
 
-    public function test_company_manager_can_update_user_in_descendant_company(): void
+    public function test_company_manager_can_promote_user_in_descendant_company(): void
     {
         $parentCompany = Company::factory()->create();
         $childCompany = Company::factory()->create(['parent_id' => $parentCompany->id]);
 
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $parentCompany->id,
+        $manager = $this->createAdmin($parentCompany->id);
+        $this->attachRoleWithPermission($manager, 'company-manager');
+
+        $childUser = User::factory()->create([
+            'level' => 'user',
+            'company_id' => $childCompany->id,
         ]);
 
+        $response = $this->actingAs($manager)
+            ->put(route('panel.users.update', $childUser), [
+                'level' => 'admin',
+                'roles' => [],
+            ]);
+
+        $response->assertRedirect(route('panel.users.index'));
+        $this->assertDatabaseHas('users', [
+            'id' => $childUser->id,
+            'level' => 'admin',
+        ]);
+    }
+
+    public function test_company_manager_can_assign_role_in_descendant_company(): void
+    {
+        $parentCompany = Company::factory()->create();
+        $childCompany = Company::factory()->create(['parent_id' => $parentCompany->id]);
+
+        $manager = $this->createAdmin($parentCompany->id);
         $this->attachRoleWithPermission($manager, 'company-manager');
 
         $childUser = User::factory()->create([
@@ -217,21 +276,13 @@ class AdminAccessTest extends TestCase
             ]);
 
         $response->assertRedirect(route('panel.users.index'));
-        $this->assertDatabaseHas('users', [
-            'id' => $childUser->id,
-            'level' => 'admin',
-        ]);
         $this->assertTrue($childUser->fresh()->roles->contains($role->id));
     }
 
     public function test_user_cannot_delete_own_account(): void
     {
         $company = Company::factory()->create();
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $company->id,
-        ]);
-
+        $admin = $this->createAdmin($company->id);
         $this->attachRoleWithPermission($admin, 'user-deleter', 'users.delete');
 
         $response = $this->actingAs($admin)
@@ -243,7 +294,7 @@ class AdminAccessTest extends TestCase
         ]);
     }
 
-    public function test_update_user_fails_with_invalid_level_or_nonexistent_role(): void
+    public function test_update_user_fails_with_invalid_level(): void
     {
         $creator = $this->createCreator();
         $company = Company::factory()->create();
@@ -252,15 +303,36 @@ class AdminAccessTest extends TestCase
             'company_id' => $company->id,
         ]);
 
-        // level='creator' در قوانین مجاز نیست (فقط user یا admin) و نقش 999999 وجود ندارد
+        // level='creator' در قوانین مجاز نیست (فقط user یا admin)
         $response = $this->actingAs($creator)
             ->put(route('panel.users.update', $targetUser), [
                 'level' => 'creator',
+                'roles' => [],
+            ]);
+
+        $response->assertSessionHasErrors(['level']);
+        $this->assertDatabaseHas('users', [
+            'id' => $targetUser->id,
+            'level' => 'user',
+        ]);
+    }
+
+    public function test_update_user_fails_with_nonexistent_role(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create();
+        $targetUser = User::factory()->create([
+            'level' => 'user',
+            'company_id' => $company->id,
+        ]);
+
+        $response = $this->actingAs($creator)
+            ->put(route('panel.users.update', $targetUser), [
+                'level' => 'admin',
                 'roles' => [999999],
             ]);
 
-        $response->assertSessionHasErrors(['level', 'roles.0']);
-
+        $response->assertSessionHasErrors(['roles.0']);
         $this->assertDatabaseHas('users', [
             'id' => $targetUser->id,
             'level' => 'user',
@@ -315,10 +387,7 @@ class AdminAccessTest extends TestCase
     public function test_admin_without_edit_permission_cannot_view_edit_page(): void
     {
         $company = Company::factory()->create();
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $company->id,
-        ]);
+        $admin = $this->createAdmin($company->id);
 
         $targetUser = User::factory()->create([
             'level' => 'user',

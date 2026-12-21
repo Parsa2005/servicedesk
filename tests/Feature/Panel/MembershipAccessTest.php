@@ -21,6 +21,22 @@ class MembershipAccessTest extends TestCase
         ]);
     }
 
+    private function createAdmin(Company $company): User
+    {
+        return User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $company->id,
+        ]);
+    }
+
+    private function createUserInCompany(Company $company): User
+    {
+        return User::factory()->create([
+            'level' => 'user',
+            'company_id' => $company->id,
+        ]);
+    }
+
     private function attachRoleWithPermission(User $user, string $roleSlug, ?string $permissionSlug = null): void
     {
         $role = Role::firstOrCreate(
@@ -61,10 +77,7 @@ class MembershipAccessTest extends TestCase
     public function test_admin_without_permission_cannot_view_membership_index(): void
     {
         $company = Company::factory()->create();
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $company->id,
-        ]);
+        $admin = $this->createAdmin($company);
 
         $response = $this->actingAs($admin)->get(route('panel.membership.index'));
 
@@ -76,11 +89,7 @@ class MembershipAccessTest extends TestCase
         $creator = $this->createCreator();
         $company = Company::factory()->create();
         $department = Department::factory()->create(['company_id' => $company->id]);
-
-        $registeredUser = User::factory()->create([
-            'level' => 'user',
-            'company_id' => $company->id,
-        ]);
+        $registeredUser = $this->createUserInCompany($company);
 
         $response = $this->actingAs($creator)
             ->put(route('panel.membership.update', $registeredUser), [
@@ -97,14 +106,11 @@ class MembershipAccessTest extends TestCase
         ]);
     }
 
-    public function test_update_fails_when_department_is_missing(): void
+    public function test_update_redirects_back_when_department_is_missing(): void
     {
         $creator = $this->createCreator();
         $company = Company::factory()->create();
-        $registeredUser = User::factory()->create([
-            'level' => 'user',
-            'company_id' => $company->id,
-        ]);
+        $registeredUser = $this->createUserInCompany($company);
 
         $response = $this->actingAs($creator)
             ->from(route('panel.membership.edit', $registeredUser))
@@ -112,8 +118,22 @@ class MembershipAccessTest extends TestCase
                 'company_id' => $company->id,
             ]);
 
-        $response->assertRedirect(route('panel.membership.edit', $registeredUser))
-            ->assertSessionHasErrors('department_id');
+        $response->assertRedirect(route('panel.membership.edit', $registeredUser));
+    }
+
+    public function test_update_returns_validation_error_when_department_is_missing(): void
+    {
+        $creator = $this->createCreator();
+        $company = Company::factory()->create();
+        $registeredUser = $this->createUserInCompany($company);
+
+        $response = $this->actingAs($creator)
+            ->from(route('panel.membership.edit', $registeredUser))
+            ->put(route('panel.membership.update', $registeredUser), [
+                'company_id' => $company->id,
+            ]);
+
+        $response->assertSessionHasErrors('department_id');
     }
 
     public function test_assigning_department_belongs_to_selected_company_succeeds(): void
@@ -125,10 +145,7 @@ class MembershipAccessTest extends TestCase
         $departmentA = Department::factory()->create(['company_id' => $companyA->id]);
         Department::factory()->create(['company_id' => $companyB->id]);
 
-        $registeredUser = User::factory()->create([
-            'level' => 'user',
-            'company_id' => $companyA->id,
-        ]);
+        $registeredUser = $this->createUserInCompany($companyA);
 
         $response = $this->actingAs($creator)
             ->put(route('panel.membership.update', $registeredUser), [
@@ -149,15 +166,8 @@ class MembershipAccessTest extends TestCase
         $company = Company::factory()->create();
         $department = Department::factory()->create(['company_id' => $company->id]);
 
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $company->id,
-        ]);
-
-        $registeredUser = User::factory()->create([
-            'level' => 'user',
-            'company_id' => $company->id,
-        ]);
+        $admin = $this->createAdmin($company);
+        $registeredUser = $this->createUserInCompany($company);
 
         $this->attachRoleWithPermission($admin, 'member-admin', 'users.edit');
 
@@ -180,15 +190,8 @@ class MembershipAccessTest extends TestCase
         $otherCompany = Company::factory()->create();
         $otherDepartment = Department::factory()->create(['company_id' => $otherCompany->id]);
 
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $ownCompany->id,
-        ]);
-
-        $foreignUser = User::factory()->create([
-            'level' => 'user',
-            'company_id' => $otherCompany->id,
-        ]);
+        $admin = $this->createAdmin($ownCompany);
+        $foreignUser = $this->createUserInCompany($otherCompany);
 
         $this->attachRoleWithPermission($admin, 'member-admin', 'users.edit');
 
@@ -206,15 +209,8 @@ class MembershipAccessTest extends TestCase
         $childCompany = Company::factory()->create(['parent_id' => $parentCompany->id]);
         $childDepartment = Department::factory()->create(['company_id' => $childCompany->id]);
 
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $parentCompany->id,
-        ]);
-
-        $childUser = User::factory()->create([
-            'level' => 'user',
-            'company_id' => $childCompany->id,
-        ]);
+        $manager = $this->createAdmin($parentCompany);
+        $childUser = $this->createUserInCompany($childCompany);
 
         $this->attachRoleWithPermission($manager, 'company-manager');
 
@@ -238,15 +234,8 @@ class MembershipAccessTest extends TestCase
         $foreignCompany = Company::factory()->create();
         $foreignDepartment = Department::factory()->create(['company_id' => $foreignCompany->id]);
 
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $parentCompany->id,
-        ]);
-
-        $foreignUser = User::factory()->create([
-            'level' => 'user',
-            'company_id' => $foreignCompany->id,
-        ]);
+        $manager = $this->createAdmin($parentCompany);
+        $foreignUser = $this->createUserInCompany($foreignCompany);
 
         $this->attachRoleWithPermission($manager, 'company-manager');
 
@@ -258,37 +247,39 @@ class MembershipAccessTest extends TestCase
         $response->assertForbidden();
     }
 
-    public function test_company_manager_sees_only_descendant_users_in_index(): void
+    public function test_company_manager_sees_descendant_user_in_index(): void
     {
         $parentCompany = Company::factory()->create();
         $childCompany = Company::factory()->create(['parent_id' => $parentCompany->id]);
-        $foreignCompany = Company::factory()->create();
 
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $parentCompany->id,
-        ]);
-
-        $childUser = User::factory()->create([
-            'level' => 'user',
-            'company_id' => $childCompany->id,
-        ]);
-
-        $foreignUser = User::factory()->create([
-            'level' => 'user',
-            'company_id' => $foreignCompany->id,
-        ]);
+        $manager = $this->createAdmin($parentCompany);
+        $childUser = $this->createUserInCompany($childCompany);
 
         $this->attachRoleWithPermission($manager, 'company-manager');
 
         $response = $this->actingAs($manager)->get(route('panel.membership.index'));
 
         $response->assertOk()
-            ->assertViewHas('users', function ($users) use ($childUser, $foreignUser) {
-                $ids = $users->pluck('id')->all();
+            ->assertViewHas('users', function ($users) use ($childUser) {
+                return in_array($childUser->id, $users->pluck('id')->all(), true);
+            });
+    }
 
-                return in_array($childUser->id, $ids, true)
-                    && !in_array($foreignUser->id, $ids, true);
+    public function test_company_manager_does_not_see_foreign_user_in_index(): void
+    {
+        $parentCompany = Company::factory()->create();
+        $foreignCompany = Company::factory()->create();
+
+        $manager = $this->createAdmin($parentCompany);
+        $foreignUser = $this->createUserInCompany($foreignCompany);
+
+        $this->attachRoleWithPermission($manager, 'company-manager');
+
+        $response = $this->actingAs($manager)->get(route('panel.membership.index'));
+
+        $response->assertOk()
+            ->assertViewHas('users', function ($users) use ($foreignUser) {
+                return !in_array($foreignUser->id, $users->pluck('id')->all(), true);
             });
     }
 }

@@ -73,7 +73,7 @@ class AttachmentAccessTest extends TestCase
             ->assertRedirect(route('login'));
     }
 
-    public function test_ticket_owner_can_download_attachment(): void
+    public function test_ticket_owner_receives_ok_when_downloading_attachment(): void
     {
         ['owner' => $owner, 'ticket' => $ticket] = $this->createTicketWithOwner();
         $attachment = $this->createAttachmentWithFile($ticket, 'invoice.pdf');
@@ -82,10 +82,20 @@ class AttachmentAccessTest extends TestCase
             ->get(route('ticket.attachments.download', $attachment));
 
         $response->assertOk();
+    }
+
+    public function test_ticket_owner_download_uses_original_filename(): void
+    {
+        ['owner' => $owner, 'ticket' => $ticket] = $this->createTicketWithOwner();
+        $attachment = $this->createAttachmentWithFile($ticket, 'invoice.pdf');
+
+        $response = $this->actingAs($owner)
+            ->get(route('ticket.attachments.download', $attachment));
+
         $response->assertDownload('invoice.pdf');
     }
 
-    public function test_assigned_user_can_download_attachment(): void
+    public function test_assigned_user_receives_ok_when_downloading_attachment(): void
     {
         ['company' => $company, 'ticket' => $ticket] = $this->createTicketWithOwner();
         $assigned = User::factory()->create([
@@ -100,10 +110,26 @@ class AttachmentAccessTest extends TestCase
             ->get(route('ticket.attachments.download', $attachment));
 
         $response->assertOk();
+    }
+
+    public function test_assigned_user_download_uses_original_filename(): void
+    {
+        ['company' => $company, 'ticket' => $ticket] = $this->createTicketWithOwner();
+        $assigned = User::factory()->create([
+            'level'      => 'admin',
+            'company_id' => $company->id,
+        ]);
+        $ticket->update(['assigned_to' => $assigned->id]);
+
+        $attachment = $this->createAttachmentWithFile($ticket, 'assigned-file.pdf');
+
+        $response = $this->actingAs($assigned)
+            ->get(route('ticket.attachments.download', $attachment));
+
         $response->assertDownload('assigned-file.pdf');
     }
 
-    public function test_unassigned_user_even_in_same_company_or_with_permission_cannot_download_attachment(): void
+    public function test_unassigned_user_in_same_company_cannot_download_attachment(): void
     {
         ['company' => $company, 'ticket' => $ticket] = $this->createTicketWithOwner();
         $assigned = User::factory()->create(['company_id' => $company->id]);
@@ -113,11 +139,29 @@ class AttachmentAccessTest extends TestCase
             'level'      => 'admin',
             'company_id' => $company->id,
         ]);
-        $this->attachRoleWithPermission($otherColleague, 'ticket-viewer', 'tickets.view-all');
 
         $attachment = $this->createAttachmentWithFile($ticket);
 
         $this->actingAs($otherColleague)
+            ->get(route('ticket.attachments.download', $attachment))
+            ->assertForbidden();
+    }
+
+    public function test_user_with_view_all_permission_cannot_download_unassigned_attachment(): void
+    {
+        ['company' => $company, 'ticket' => $ticket] = $this->createTicketWithOwner();
+        $assigned = User::factory()->create(['company_id' => $company->id]);
+        $ticket->update(['assigned_to' => $assigned->id]);
+
+        $viewer = User::factory()->create([
+            'level'      => 'admin',
+            'company_id' => $company->id,
+        ]);
+        $this->attachRoleWithPermission($viewer, 'ticket-viewer', 'tickets.view-all');
+
+        $attachment = $this->createAttachmentWithFile($ticket);
+
+        $this->actingAs($viewer)
             ->get(route('ticket.attachments.download', $attachment))
             ->assertForbidden();
     }

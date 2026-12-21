@@ -22,6 +22,15 @@ class DepartmentAccessTest extends TestCase
         ]);
     }
 
+    private function createAdmin(Company $company, ?Department $department = null): User
+    {
+        return User::factory()->create([
+            'level' => 'admin',
+            'company_id' => $company->id,
+            'department_id' => $department?->id,
+        ]);
+    }
+
     private function attachRoleWithPermission(User $user, string $roleSlug, ?string $permissionSlug = null): void
     {
         $role = Role::firstOrCreate(
@@ -124,10 +133,7 @@ class DepartmentAccessTest extends TestCase
     public function test_admin_without_permission_cannot_view_departments(): void
     {
         $company = Company::factory()->create();
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $company->id,
-        ]);
+        $admin = $this->createAdmin($company);
 
         $response = $this->actingAs($admin)->get(route('panel.departments.index'));
 
@@ -142,12 +148,7 @@ class DepartmentAccessTest extends TestCase
             'name' => 'Sales',
         ]);
 
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $company->id,
-            'department_id' => $department->id,
-        ]);
-
+        $admin = $this->createAdmin($company, $department);
         $this->attachRoleWithPermission($admin, 'dept-admin', 'departments.edit');
 
         $response = $this->actingAs($admin)
@@ -176,12 +177,7 @@ class DepartmentAccessTest extends TestCase
             'name' => 'Other Dept',
         ]);
 
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $company->id,
-            'department_id' => $ownDepartment->id,
-        ]);
-
+        $admin = $this->createAdmin($company, $ownDepartment);
         $this->attachRoleWithPermission($admin, 'dept-admin', 'departments.edit');
 
         $response = $this->actingAs($admin)
@@ -211,12 +207,7 @@ class DepartmentAccessTest extends TestCase
             'name' => 'Other Dept',
         ]);
 
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $ownCompany->id,
-            'department_id' => $ownDepartment->id,
-        ]);
-
+        $admin = $this->createAdmin($ownCompany, $ownDepartment);
         $this->attachRoleWithPermission($admin, 'dept-admin', 'departments.edit');
 
         $response = $this->actingAs($admin)
@@ -245,11 +236,7 @@ class DepartmentAccessTest extends TestCase
             'name' => 'HR',
         ]);
 
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $parentCompany->id,
-        ]);
-
+        $manager = $this->createAdmin($parentCompany);
         $this->attachRoleWithPermission($manager, 'company-manager');
 
         $response = $this->actingAs($manager)
@@ -275,11 +262,7 @@ class DepartmentAccessTest extends TestCase
             'name' => 'Foreign Dept',
         ]);
 
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $parentCompany->id,
-        ]);
-
+        $manager = $this->createAdmin($parentCompany);
         $this->attachRoleWithPermission($manager, 'company-manager');
 
         $response = $this->actingAs($manager)
@@ -296,37 +279,45 @@ class DepartmentAccessTest extends TestCase
         ]);
     }
 
-    public function test_company_manager_sees_only_descendant_departments_in_index(): void
+    public function test_company_manager_sees_descendant_department_in_index(): void
     {
         $parentCompany = Company::factory()->create(['name' => 'Parent Holding']);
         $childCompany = Company::factory()->create([
             'name' => 'Subsidiary',
             'parent_id' => $parentCompany->id,
         ]);
-        $foreignCompany = Company::factory()->create(['name' => 'Foreign Company']);
 
         $childDepartment = Department::factory()->create(['company_id' => $childCompany->id]);
-        $foreignDepartment = Department::factory()->create(['company_id' => $foreignCompany->id]);
 
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $parentCompany->id,
-        ]);
-
+        $manager = $this->createAdmin($parentCompany);
         $this->attachRoleWithPermission($manager, 'company-manager');
 
         $response = $this->actingAs($manager)->get(route('panel.departments.index'));
 
         $response->assertOk()
-            ->assertViewHas('departments', function ($departments) use ($childDepartment, $foreignDepartment) {
-                $ids = $departments->pluck('id')->all();
-
-                return in_array($childDepartment->id, $ids, true)
-                    && !in_array($foreignDepartment->id, $ids, true);
+            ->assertViewHas('departments', function ($departments) use ($childDepartment) {
+                return in_array($childDepartment->id, $departments->pluck('id')->all(), true);
             });
     }
 
-    public function test_department_creation_fails_with_missing_or_invalid_company(): void
+    public function test_company_manager_does_not_see_foreign_department_in_index(): void
+    {
+        $parentCompany = Company::factory()->create(['name' => 'Parent Holding']);
+        $foreignCompany = Company::factory()->create(['name' => 'Foreign Company']);
+        $foreignDepartment = Department::factory()->create(['company_id' => $foreignCompany->id]);
+
+        $manager = $this->createAdmin($parentCompany);
+        $this->attachRoleWithPermission($manager, 'company-manager');
+
+        $response = $this->actingAs($manager)->get(route('panel.departments.index'));
+
+        $response->assertOk()
+            ->assertViewHas('departments', function ($departments) use ($foreignDepartment) {
+                return !in_array($foreignDepartment->id, $departments->pluck('id')->all(), true);
+            });
+    }
+
+    public function test_department_creation_fails_with_invalid_company_and_missing_name(): void
     {
         $creator = $this->createCreator();
 
@@ -337,6 +328,18 @@ class DepartmentAccessTest extends TestCase
             ]);
 
         $response->assertSessionHasErrors(['company_id', 'name']);
+    }
+
+    public function test_department_creation_failure_leaves_database_empty(): void
+    {
+        $creator = $this->createCreator();
+
+        $this->actingAs($creator)
+            ->post(route('panel.departments.store'), [
+                'company_id' => 999999,
+                'name' => '',
+            ]);
+
         $this->assertDatabaseCount('departments', 0);
     }
 
@@ -345,11 +348,7 @@ class DepartmentAccessTest extends TestCase
         $ownCompany = Company::factory()->create();
         $otherCompany = Company::factory()->create();
 
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $ownCompany->id,
-        ]);
-
+        $admin = $this->createAdmin($ownCompany);
         $this->attachRoleWithPermission($admin, 'dept-admin', 'departments.create');
 
         $response = $this->actingAs($admin)
@@ -369,11 +368,7 @@ class DepartmentAccessTest extends TestCase
         $parentCompany = Company::factory()->create();
         $foreignCompany = Company::factory()->create();
 
-        $manager = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $parentCompany->id,
-        ]);
-
+        $manager = $this->createAdmin($parentCompany);
         $this->attachRoleWithPermission($manager, 'company-manager', 'departments.create');
 
         $response = $this->actingAs($manager)
@@ -412,10 +407,7 @@ class DepartmentAccessTest extends TestCase
     public function test_admin_without_permission_cannot_store_department(): void
     {
         $company = Company::factory()->create();
-        $admin = User::factory()->create([
-            'level' => 'admin',
-            'company_id' => $company->id,
-        ]);
+        $admin = $this->createAdmin($company);
 
         $this->actingAs($admin)
             ->post(route('panel.departments.store'), [
