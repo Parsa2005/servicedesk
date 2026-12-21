@@ -22,6 +22,15 @@ class AdminServiceTest extends TestCase
         $this->service = new AdminService();
     }
 
+    private function makeRole(Company $company, string $name, string $prefix): Role
+    {
+        return Role::create([
+            'company_id' => $company->id,
+            'name'       => $name,
+            'slug'       => $prefix . '-' . uniqid(),
+        ]);
+    }
+
     public function test_creator_can_filter_users_by_search_and_company(): void
     {
         $creator = User::factory()->create(['level' => 'creator']);
@@ -81,19 +90,14 @@ class AdminServiceTest extends TestCase
         $this->assertCount(2, $ids);
     }
 
-    public function test_update_user_syncs_roles_for_admin_and_detaches_when_not_admin(): void
+    public function test_update_user_syncs_roles_for_admin(): void
     {
         $company = Company::factory()->create();
         $user = User::factory()->create([
             'level'      => 'user',
             'company_id' => $company->id,
         ]);
-
-        $role = Role::create([
-            'company_id' => $company->id,
-            'name'       => 'پشتیبانی',
-            'slug'       => 'support-' . uniqid(),
-        ]);
+        $role = $this->makeRole($company, 'پشتیبانی', 'support');
 
         $adminRequest = Request::create('/panel/users/' . $user->id, 'PUT', [
             'level' => 'admin',
@@ -105,6 +109,17 @@ class AdminServiceTest extends TestCase
 
         $this->assertEquals('admin', $user->level);
         $this->assertTrue($user->roles()->where('roles.id', $role->id)->exists());
+    }
+
+    public function test_update_user_detaches_roles_when_downgraded_to_user(): void
+    {
+        $company = Company::factory()->create();
+        $user = User::factory()->create([
+            'level'      => 'admin',
+            'company_id' => $company->id,
+        ]);
+        $role = $this->makeRole($company, 'پشتیبانی', 'support');
+        $user->roles()->attach($role->id);
 
         $downgradeRequest = Request::create('/panel/users/' . $user->id, 'PUT', [
             'level' => 'user',
@@ -124,13 +139,7 @@ class AdminServiceTest extends TestCase
             'level'      => 'admin',
             'company_id' => $company->id,
         ]);
-
-        $role = Role::create([
-            'company_id' => $company->id,
-            'name'       => 'اپراتور',
-            'slug'       => 'operator-' . uniqid(),
-        ]);
-
+        $role = $this->makeRole($company, 'اپراتور', 'operator');
         $user->roles()->attach($role->id);
 
         $this->service->deleteUser($user);

@@ -41,6 +41,21 @@ class DashboardServiceTest extends TestCase
         ]);
     }
 
+    private function createTicket(Company $company, Department $dept, TicketCategory $cat, User $author, array $overrides = []): Ticket
+    {
+        return Ticket::create(array_merge([
+            'company_id'        => $company->id,
+            'target_company_id' => $company->id,
+            'department_id'     => $dept->id,
+            'category_id'       => $cat->id,
+            'user_id'           => $author->id,
+            'subject'           => 'تیکت تست',
+            'description'       => 'شرح',
+            'priority'          => 'normal',
+            'status'            => 'open',
+        ], $overrides));
+    }
+
     public function test_dashboard_stats_returns_expected_structure_for_creator(): void
     {
         $creator = User::factory()->create(['level' => 'creator']);
@@ -49,16 +64,10 @@ class DashboardServiceTest extends TestCase
         $cat = $this->makeCategory();
         $author = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
 
-        Ticket::create([
-            'company_id'        => $company->id,
-            'target_company_id' => $company->id,
-            'department_id'     => $dept->id,
-            'category_id'       => $cat->id,
-            'user_id'           => $author->id,
-            'subject'           => 'تیکت باز امروز',
-            'description'       => 'شرح',
-            'priority'          => 'high',
-            'status'            => 'open',
+        $this->createTicket($company, $dept, $cat, $author, [
+            'subject'  => 'تیکت باز امروز',
+            'priority' => 'high',
+            'status'   => 'open',
         ]);
 
         $result = $this->service->getDashboardStats($creator);
@@ -81,28 +90,14 @@ class DashboardServiceTest extends TestCase
         $cat = $this->makeCategory();
         $user = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
 
-        $matchingTicket = Ticket::create([
-            'company_id'        => $companyA->id,
-            'target_company_id' => $companyA->id,
-            'department_id'     => $deptA->id,
-            'category_id'       => $cat->id,
-            'user_id'           => $user->id,
-            'subject'           => 'تیکت هدف',
-            'description'       => 'شرح',
-            'priority'          => 'normal',
-            'status'            => 'resolved',
+        $matchingTicket = $this->createTicket($companyA, $deptA, $cat, $user, [
+            'subject' => 'تیکت هدف',
+            'status'  => 'resolved',
         ]);
 
-        Ticket::create([
-            'company_id'        => $companyB->id,
-            'target_company_id' => $companyB->id,
-            'department_id'     => $deptB->id,
-            'category_id'       => $cat->id,
-            'user_id'           => $user->id,
-            'subject'           => 'تیکت غیرمرتبط',
-            'description'       => 'شرح',
-            'priority'          => 'normal',
-            'status'            => 'open',
+        $this->createTicket($companyB, $deptB, $cat, $user, [
+            'subject' => 'تیکت غیرمرتبط',
+            'status'  => 'open',
         ]);
 
         $request = Request::create('/panel/reports', 'GET', [
