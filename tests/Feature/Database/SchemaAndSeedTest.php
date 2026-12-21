@@ -44,7 +44,7 @@ class SchemaAndSeedTest extends TestCase
         }
     }
 
-    public function test_database_seeder_creates_creator_and_core_records(): void
+    public function test_database_seeder_creates_creator_user(): void
     {
         $this->seed(DatabaseSeeder::class);
 
@@ -52,6 +52,11 @@ class SchemaAndSeedTest extends TestCase
             User::where('level', 'creator')->exists(),
             'Expected a seeded user with level [creator].'
         );
+    }
+
+    public function test_database_seeder_creates_core_records(): void
+    {
+        $this->seed(DatabaseSeeder::class);
 
         $this->assertGreaterThan(0, Role::count());
         $this->assertGreaterThan(0, Permission::count());
