@@ -42,17 +42,21 @@ class MembershipServiceTest extends TestCase
         ]);
     }
 
-    public function test_scope_and_company_access_for_creator_and_regular_user(): void
+    public function test_creator_scope_and_company_access(): void
     {
         $creator = User::factory()->create(['level' => 'creator']);
-        $companyA = Company::factory()->create(['is_active' => true]);
         $companyB = Company::factory()->create(['is_active' => true]);
-
-        $userA = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
 
         $this->assertTrue($this->service->isCreator($creator));
         $this->assertNull($this->service->resolveCompanyScope($creator));
         $this->assertTrue($this->service->canAccessCompany($creator, (int) $companyB->id));
+    }
+
+    public function test_regular_user_scope_and_company_access(): void
+    {
+        $companyA = Company::factory()->create(['is_active' => true]);
+        $companyB = Company::factory()->create(['is_active' => true]);
+        $userA = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
 
         $this->assertEquals((int) $companyA->id, $this->service->resolveCompanyScope($userA));
         $this->assertTrue($this->service->canAccessCompany($userA, (int) $companyA->id));
@@ -60,11 +64,10 @@ class MembershipServiceTest extends TestCase
         $this->assertFalse($this->service->canAccessCompany($userA, null));
     }
 
-    public function test_role_validation_and_assignable_roles(): void
+    public function test_assignable_roles_includes_company_and_global_roles(): void
     {
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
-
         $targetUser = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
 
         $roleA = $this->makeRole($companyA->id, 'role-a');
@@ -72,9 +75,20 @@ class MembershipServiceTest extends TestCase
         $globalRole = $this->makeRole(null, 'role-global');
 
         $assignable = $this->service->getAssignableRolesForUser($targetUser);
+
         $this->assertTrue($assignable->contains('id', $roleA->id));
         $this->assertTrue($assignable->contains('id', $globalRole->id));
         $this->assertFalse($assignable->contains('id', $roleB->id));
+    }
+
+    public function test_role_validation_rejects_foreign_company_roles(): void
+    {
+        $companyA = Company::factory()->create();
+        $companyB = Company::factory()->create();
+
+        $roleA = $this->makeRole($companyA->id, 'role-a');
+        $roleB = $this->makeRole($companyB->id, 'role-b');
+        $globalRole = $this->makeRole(null, 'role-global');
 
         $this->assertFalse($this->service->hasInvalidRolesForCompany([$roleA->id, $globalRole->id], (int) $companyA->id));
         $this->assertTrue($this->service->hasInvalidRolesForCompany([$roleA->id, $roleB->id], (int) $companyA->id));

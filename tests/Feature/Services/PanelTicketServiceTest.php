@@ -98,7 +98,7 @@ class PanelTicketServiceTest extends TestCase
         $this->assertEquals($openTicket->id, $paginator->first()->id);
     }
 
-    public function test_handle_reply_blocks_third_direct_participant_and_updates_status_on_staff_reply(): void
+    public function test_handle_reply_blocks_third_direct_participant(): void
     {
         $company = Company::factory()->create();
         $dept = $this->makeDepartment($company);
@@ -126,6 +126,18 @@ class PanelTicketServiceTest extends TestCase
         );
 
         $this->assertFalse($blockedResult['status']);
+    }
+
+    public function test_handle_reply_updates_status_on_staff_reply(): void
+    {
+        $company = Company::factory()->create();
+        $dept = $this->makeDepartment($company);
+        $cat = $this->makeCategory();
+
+        $author = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
+        $secondUser = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
+
+        $ticket = $this->makeTicket($company, $dept, $cat, $author, null, 'open');
 
         $staffReplyResult = $this->service->handleReply(
             Request::create('/panel/tickets/' . $ticket->id . '/reply', 'POST', [
@@ -141,7 +153,7 @@ class PanelTicketServiceTest extends TestCase
         $this->assertEquals('in_progress', $ticket->status);
     }
 
-    public function test_assign_expert_rejects_out_of_scope_user_and_assigns_valid_user(): void
+    public function test_assign_expert_rejects_out_of_scope_user(): void
     {
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
@@ -150,7 +162,6 @@ class PanelTicketServiceTest extends TestCase
 
         $authUser = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
         $author = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
-        $validExpert = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
         $outsideExpert = User::factory()->create(['level' => 'user', 'company_id' => $companyB->id]);
 
         $ticket = $this->makeTicket($companyA, $deptA, $cat, $author, null, 'open');
@@ -164,6 +175,19 @@ class PanelTicketServiceTest extends TestCase
         );
 
         $this->assertFalse($invalidAssign['status']);
+    }
+
+    public function test_assign_expert_assigns_valid_user_and_resets_reminder_step(): void
+    {
+        $companyA = Company::factory()->create();
+        $deptA = $this->makeDepartment($companyA, 'a');
+        $cat = $this->makeCategory();
+
+        $authUser = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
+        $author = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
+        $validExpert = User::factory()->create(['level' => 'user', 'company_id' => $companyA->id]);
+
+        $ticket = $this->makeTicket($companyA, $deptA, $cat, $author, null, 'open');
 
         $validAssign = $this->service->assignExpert(
             Request::create('/panel/tickets/' . $ticket->id . '/assign', 'POST', [
@@ -180,7 +204,7 @@ class PanelTicketServiceTest extends TestCase
         $this->assertEquals('in_progress', $ticket->status);
     }
 
-    public function test_store_comment_and_update_ticket_store_attachments_and_update_fields(): void
+    public function test_store_comment_stores_attachment_and_updates_status(): void
     {
         Storage::fake('public');
 
@@ -207,6 +231,18 @@ class PanelTicketServiceTest extends TestCase
         $this->assertCount(1, $ticket->comments);
         $this->assertCount(1, $ticket->comments->first()->attachments);
         Storage::disk('public')->assertExists($ticket->comments->first()->attachments->first()->file_path);
+    }
+
+    public function test_update_ticket_updates_fields_and_stores_attachment(): void
+    {
+        Storage::fake('public');
+
+        $company = Company::factory()->create();
+        $dept = $this->makeDepartment($company);
+        $cat = $this->makeCategory();
+
+        $author = User::factory()->create(['level' => 'user', 'company_id' => $company->id]);
+        $ticket = $this->makeTicket($company, $dept, $cat, $author, null, 'open');
 
         $ticketFile = UploadedFile::fake()->create('ticket-doc.png', 100);
         $updateRequest = Request::create('/panel/tickets/' . $ticket->id, 'PUT', [
@@ -226,7 +262,7 @@ class PanelTicketServiceTest extends TestCase
         $this->assertEquals('عنوان ویرایش‌شده', $ticket->subject);
         $this->assertEquals('شرح ویرایش‌شده', $ticket->description);
         $this->assertEquals('high', $ticket->priority);
-        $this->assertCount(2, $ticket->attachments);
+        $this->assertCount(1, $ticket->attachments);
 
         $ticketAttachment = $ticket->attachments->firstWhere('file_name', 'ticket-doc.png');
         $this->assertNotNull($ticketAttachment);
