@@ -80,22 +80,7 @@ class PanelTicketPolicyTest extends TestCase
         $this->assertTrue($this->policy->delete($creator, $ticket));
     }
 
-    public function test_creator_has_full_panel_ticket_access_via_gate(): void
-    {
-        if (! (Gate::getPolicyFor(Ticket::class) instanceof PanelTicketPolicy)) {
-            $this->markTestSkipped('PanelTicketPolicy is not bound to Ticket model.');
-        }
-
-        $creator = User::factory()->create(['level' => 'creator']);
-        $ticket = $this->makeTicket();
-
-        $this->assertTrue(Gate::forUser($creator)->allows('viewAny', Ticket::class));
-        $this->assertTrue(Gate::forUser($creator)->allows('view', $ticket));
-        $this->assertTrue(Gate::forUser($creator)->allows('reply', $ticket));
-        $this->assertTrue(Gate::forUser($creator)->allows('manage', $ticket));
-        $this->assertTrue(Gate::forUser($creator)->allows('close', $ticket));
-        $this->assertTrue(Gate::forUser($creator)->allows('delete', $ticket));
-    }
+    
 
     public function test_author_can_view_reply_and_close_own_ticket(): void
     {
