@@ -12,6 +12,7 @@ use App\Services\PanelTicketService;
 use App\Services\SlaReminderService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 class TicketController extends Controller
 {
@@ -23,7 +24,7 @@ class TicketController extends Controller
 
     public function index(Request $request)
     {
-        $this->authorize('viewAny', Ticket::class);
+        Gate::authorize('panel.tickets.viewAny');
 
         $tickets = $this->panelTicketService->getFilteredTickets($request, $request->user());
 
@@ -32,7 +33,7 @@ class TicketController extends Controller
 
     public function show(Ticket $ticket)
     {
-        $this->authorize('view', $ticket);
+        Gate::authorize('panel.tickets.view', $ticket);
 
         $companyStaff = User::where('company_id', $ticket->company_id)->get();
 
@@ -50,7 +51,7 @@ class TicketController extends Controller
 
     public function reply(Request $request, Ticket $ticket)
     {
-        $this->authorize('reply', $ticket);
+        Gate::authorize('panel.tickets.reply', $ticket);
 
         $request->validate([
             'message'     => ['required', 'string'],
@@ -68,7 +69,7 @@ class TicketController extends Controller
 
     public function status(Request $request, Ticket $ticket)
     {
-        $this->authorize('manage', $ticket);
+        Gate::authorize('panel.tickets.manage', $ticket);
 
         $request->validate([
             'status' => ['required', 'in:open,pending,in_progress,resolved,closed'],
@@ -83,7 +84,7 @@ class TicketController extends Controller
 
     public function close(Ticket $ticket)
     {
-        $this->authorize('close', $ticket);
+        Gate::authorize('panel.tickets.close', $ticket);
 
         if ($ticket->status === 'closed') {
             return back()->with('error', 'این تیکت از قبل بسته شده است.');
@@ -102,7 +103,7 @@ class TicketController extends Controller
 
     public function assign(Request $request, Ticket $ticket)
     {
-        $this->authorize('manage', $ticket);
+        Gate::authorize('panel.tickets.manage', $ticket);
 
         $request->validate([
             'assigned_to' => ['required', 'exists:users,id'],
@@ -124,7 +125,7 @@ class TicketController extends Controller
 
     public function storeComment(Request $request, Ticket $ticket)
     {
-        $this->authorize('reply', $ticket);
+        Gate::authorize('panel.tickets.reply', $ticket);
 
         $request->validate([
             'body'       => ['required', 'string'],
@@ -138,7 +139,7 @@ class TicketController extends Controller
 
     public function edit(Ticket $ticket)
     {
-        $this->authorize('view', $ticket);
+        Gate::authorize('panel.tickets.view', $ticket);
 
         $requestUser = auth()->user();
 
@@ -166,7 +167,7 @@ class TicketController extends Controller
 
     public function update(Request $request, Ticket $ticket)
     {
-        $this->authorize('view', $ticket);
+        Gate::authorize('panel.tickets.view', $ticket);
 
         $requestUser = $request->user();
 

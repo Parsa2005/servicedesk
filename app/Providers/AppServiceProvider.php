@@ -3,6 +3,10 @@
 namespace App\Providers;
 
 use App\Models\Permission;
+use App\Models\Ticket;
+use App\Models\User;
+use App\Policies\PanelTicketPolicy;
+use App\Policies\TicketPolicy;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
@@ -29,6 +33,38 @@ class AppServiceProvider extends ServiceProvider
 
             return null;
         });
+
+        Gate::policy(Ticket::class, TicketPolicy::class);
+
+        $panelAbilities = [
+            'viewAny' => false,
+            'view'    => true,
+            'reply'   => true,
+            'manage'  => true,
+            'close'   => true,
+            'delete'  => true,
+        ];
+
+        foreach ($panelAbilities as $ability => $requiresTicket) {
+            Gate::define("panel.tickets.{$ability}", function (User $user, ?Ticket $ticket = null) use ($ability, $requiresTicket) {
+                $policy = app(PanelTicketPolicy::class);
+
+                $before = $policy->before($user, $ability);
+                if ($before !== null) {
+                    return $before;
+                }
+
+                if ($requiresTicket) {
+                    if (! $ticket) {
+                        return false;
+                    }
+
+                    return $policy->{$ability}($user, $ticket);
+                }
+
+                return $policy->{$ability}($user);
+            });
+        }
 
         try {
             if (Schema::hasTable('permissions')) {
