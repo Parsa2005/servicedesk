@@ -21,20 +21,25 @@
                 <div>
                     @php
                         $user = auth()->user();
-                        $isAuthor = ($ticket->user_id === $user->id);
+                        $isAuthor = $user && ($ticket->user_id === $user->id);
                         $canCloseBtn = false;
-                        
-                        if ($ticket->company_id !== null) {
-                            $canCloseBtn = $isAuthor || $user->level === 'creator';
-                        } else {
-                            $canCloseBtn = $isAuthor || $ticket->assigned_to === $user->id || $ticket->department_id === $user->department_id || $user->level === 'creator';
+
+                        if ($user) {
+                            if ($ticket->company_id !== null) {
+                                $canCloseBtn = $isAuthor || $user->level === 'creator';
+                            } else {
+                                $canCloseBtn = $isAuthor
+                                    || $ticket->assigned_to === $user->id
+                                    || $ticket->department_id === $user->department_id
+                                    || $user->level === 'creator';
+                            }
                         }
                     @endphp
 
                     @if($canCloseBtn && $ticket->status != 'closed')
                         <form action="{{ route('user.tickets.close', $ticket) }}" method="POST" class="d-inline">
                             @csrf
-                            @method('PUT') <!-- 👈 این خط را اضافه کنید -->
+                            @method('PUT')
                             <button type="submit" class="btn btn-danger btn-sm px-3 rounded-pill shadow-sm fw-bold" onclick="return confirm('آیا از بستن این تیکت اطمینان دارید؟')">
                                 🔒 بستن تیکت
                             </button>
@@ -65,7 +70,7 @@
                     <div class="row bg-body-tertiary p-3 rounded-4 mb-4 border g-3">
                         <div class="col-md-4">
                             <span class="text-muted d-block small fw-bold mb-1">ثبت‌کننده (مبدأ):</span>
-                            <strong class="text-dark">{{ $ticket->company->name ?? 'مشتری آزاد' }}</strong> 
+                            <strong class="text-dark">{{ $ticket->company->name ?? 'مشتری آزاد' }}</strong>
                             <span class="text-muted small">({{ $ticket->user->name }})</span>
                         </div>
                         <div class="col-md-4">
@@ -76,7 +81,7 @@
                         <div class="col-md-4">
                             <span class="text-muted d-block small fw-bold mb-1">مسئول فعلی رسیدگی:</span>
                             <span class="badge bg-primary text-white px-3 py-2 rounded-pill shadow-xs">
-                                👤 {{ $ticket->assigned->name ?? 'تعیین نشده' }} 
+                                👤 {{ $ticket->assigned->name ?? 'تعیین نشده' }}
                                 <small>({{ optional($ticket->assigned->department)->name }} - {{ optional($ticket->assigned->company)->name }})</small>
                             </span>
                         </div>
@@ -86,14 +91,13 @@
                     <div class="mb-3 p-4 rounded-4 border border-primary border-opacity-25 bg-primary bg-opacity-10 shadow-xs">
                         <h5 class="fw-bold text-dark mt-2 mb-2">{{ $ticket->subject }}</h5>
                         <p class="text-secondary mb-2 text-break lh-base" style="white-space: pre-line;">{{ $ticket->description }}</p>
-                        
+
                         <!-- فایل‌های پیوست تیکت اصلی -->
                         @if($ticket->attachments->count() > 0)
                             <div class="mt-3 pt-3 border-top border-primary border-opacity-10">
                                 <span class="text-muted small d-block mb-2 fw-semibold">فایل‌های پیوست:</span>
                                 <div class="d-flex flex-wrap gap-2">
                                     @foreach($ticket->attachments as $attachment)
-                                        {{-- 🔒 استفاده از روت امن دانلود به جای asset مستقیم --}}
                                         <a href="{{ route('ticket.attachments.download', $attachment) }}" class="btn btn-white bg-white border border-primary border-opacity-25 text-primary btn-sm rounded-pill px-3 shadow-xs d-flex align-items-center gap-1">
                                             📎 {{ $attachment->file_name }}
                                         </a>
@@ -108,13 +112,21 @@
             <!-- تاریخچه گفتگوها -->
             <div class="mb-4">
                 <h5 class="fw-bold text-secondary mb-3 px-2">تاریخچه گفتگوها</h5>
-                
-                @forelse($ticket->comments as $comment)
+
+                @php
+                    $canSeeInternal = (bool) ($canViewInternalComments ?? false);
+                    $visibleComments = $canSeeInternal
+                        ? $ticket->comments
+                        : $ticket->comments->where('is_internal', false);
+                @endphp
+
+                @forelse($visibleComments as $comment)
                     @php
                         $isMe = $comment->user_id == auth()->id();
+                        $isInternal = (bool) ($comment->is_internal ?? false);
                     @endphp
 
-                    <div class="card shadow-sm border-0 rounded-4 mb-3 {{ $isMe ? 'ms-md-4 border-start border-primary border-5' : 'me-md-4 border-start border-success border-5' }}">
+                    <div class="card shadow-sm border-0 rounded-4 mb-3 {{ $isInternal ? 'border-start border-warning border-5 bg-warning bg-opacity-10' : ($isMe ? 'ms-md-4 border-start border-primary border-5' : 'me-md-4 border-start border-success border-5') }}">
                         <div class="card-body p-4">
                             <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-light">
                                 <div>
@@ -122,6 +134,9 @@
                                     <span class="badge bg-light text-dark border ms-2 small rounded-pill">
                                         {{ $comment->user->company->name ?? 'مشتری آزاد' }}
                                     </span>
+                                    @if($isInternal && $canSeeInternal)
+                                        <span class="badge bg-warning text-dark ms-1 small rounded-pill">🔒 یادداشت محرمانه</span>
+                                    @endif
                                 </div>
                                 <span class="text-muted small">
                                     {{ $comment->created_at->diffForHumans() }} ({{ $comment->created_at->format('Y/m/d H:i') }})
@@ -129,14 +144,13 @@
                             </div>
 
                             <p class="text-secondary mb-3 text-break lh-base" style="white-space: pre-line;">{{ $comment->message }}</p>
-                            
+
                             <!-- فایل‌های پیوست پاسخ -->
                             @if($comment->attachments->count() > 0)
                                 <div class="pt-3 border-top border-light">
                                     <span class="text-muted small d-block mb-2 fw-semibold">پیوست‌های پاسخ:</span>
                                     <div class="d-flex flex-wrap gap-2">
                                         @foreach($comment->attachments as $att)
-                                            {{-- 🔒 استفاده از روت امن دانلود برای پیوست‌های کامنت --}}
                                             <a href="{{ route('ticket.attachments.download', $att) }}" class="btn btn-light border btn-sm rounded-pill px-3 shadow-xs d-flex align-items-center gap-1 text-dark">
                                                 📎 {{ $att->file_name }}
                                             </a>
@@ -160,7 +174,7 @@
                         <h5 class="fw-bold mb-3 text-dark">ارسال پاسخ و ارجاع تیکت</h5>
                         <form action="{{ route('user.tickets.comments.store', $ticket) }}" method="POST" enctype="multipart/form-data">
                             @csrf
-                            
+
                             <div class="mb-3">
                                 <label class="form-label fw-bold small text-muted">ارجاع به شخص مسئول (اختیاری - تغییر کارشناس رسیدگی)</label>
                                 <select name="assigned_to" class="form-select rounded-pill px-3 shadow-xs">

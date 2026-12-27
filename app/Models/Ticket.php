@@ -68,6 +68,11 @@ class Ticket extends Model // یا همان Ticket شما
         return $this->hasMany(TicketComment::class);
     }
 
+    public function publicComments(): HasMany
+    {
+        return $this->hasMany(TicketComment::class)->public();
+    }
+
     public function attachments(): HasMany
     {
         return $this->hasMany(Attachment::class);

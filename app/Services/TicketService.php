@@ -104,6 +104,7 @@ class TicketService
         $comment = $ticket->comments()->create([
             'user_id' => $authUser->id,
             'message' => $message,
+            'is_internal' => (bool) ($data['is_internal'] ?? false),
         ]);
 
         $previousAssigneeId = $ticket->assigned_to;

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,6 +16,16 @@ class TicketComment extends Model
     protected $guarded = [
         'id',
     ];
+
+
+    protected $casts = [
+        'is_internal' => 'boolean',
+    ];
+
+    public function scopePublic(Builder $query): Builder
+    {
+        return $query->where('is_internal', false);
+    }
 
     public function ticket(): BelongsTo
     {

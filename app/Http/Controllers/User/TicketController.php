@@ -3,18 +3,18 @@
 namespace App\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreCommentRequest;
+use App\Http\Requests\StoreTicketRequest;
+use App\Models\Company;
+use App\Models\Department;
 use App\Models\Ticket;
 use App\Models\TicketCategory;
-use App\Models\Department;
-use App\Models\Company;
 use App\Models\User;
-use App\Http\Requests\StoreTicketRequest;
-use App\Http\Requests\StoreCommentRequest;
+use App\Notifications\TicketNotification;
 use App\Services\SlaReminderService;
 use App\Services\TicketService;
-use App\Notifications\TicketNotification;
-use Illuminate\Http\Request;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Http\Request;
 
 class TicketController extends Controller
 {
@@ -113,13 +113,44 @@ class TicketController extends Controller
     {
         $this->authorize('view', $ticket);
 
-        auth()->user()->unreadNotifications()
+        $user = auth()->user();
+
+        $user->unreadNotifications()
             ->where('data->ticket_id', $ticket->id)
             ->update(['read_at' => now()]);
 
+        $canViewInternalComments = $user && (
+            (method_exists($user, 'hasRole') && $user->hasRole(['admin', 'super-admin']))
+            || $user->roles()->whereIn('slug', ['admin', 'super-admin'])->exists()
+            || $user->can('tickets.view-internal')
+            || (int) $ticket->assigned_to === (int) $user->id
+        );
+
+        $ticket->unsetRelation('comments');
+
         $ticket->load([
-            'company', 'targetCompany', 'department', 'category', 'user', 'assigned', 'attachments', 'comments.user', 'comments.attachments'
+            'company',
+            'targetCompany',
+            'department',
+            'category',
+            'user',
+            'assigned',
+            'attachments',
+            'comments' => function ($query) use ($canViewInternalComments) {
+                if (! $canViewInternalComments) {
+                    $query->public();
+                }
+
+                $query->with(['user', 'attachments']);
+            },
         ]);
+
+        if (! $canViewInternalComments) {
+            $ticket->setRelation(
+                'comments',
+                $ticket->comments->where('is_internal', false)->values()
+            );
+        }
 
         if ($request->expectsJson()) {
             return response()->json(['status' => true, 'data' => $ticket]);
@@ -133,7 +164,7 @@ class TicketController extends Controller
             ? User::whereIn('company_id', $rootCompany->getGroupCompanies()->pluck('id'))->whereNotNull('department_id')->get()
             : User::where('company_id', $ticket->target_company_id)->whereNotNull('department_id')->get();
 
-        return view('user.tickets.show', compact('ticket', 'assignableUsers'));
+        return view('user.tickets.show', compact('ticket', 'assignableUsers', 'canViewInternalComments'));
     }
 
     public function edit(Ticket $ticket)

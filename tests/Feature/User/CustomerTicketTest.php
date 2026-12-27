@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\Department;
 use App\Models\Ticket;
 use App\Models\TicketCategory;
+use App\Models\TicketComment;
 use App\Models\User;
 use App\Notifications\TicketNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -310,5 +311,62 @@ class CustomerTicketTest extends TestCase
             ->putJson(route('user.tickets.close', $ticket))
             ->assertStatus(400)
             ->assertJsonPath('status', false);
+    }
+
+
+    public function test_customer_show_json_does_not_leak_internal_comments(): void
+    {
+        $data = $this->createScenarioData();
+
+        $ticket = Ticket::factory()->create([
+            'user_id'     => $data['customer']->id,
+            'assigned_to' => $data['assignedStaff']->id,
+        ]);
+
+        TicketComment::factory()->create([
+            'ticket_id'   => $ticket->id,
+            'user_id'     => $data['assignedStaff']->id,
+            'message'     => 'پاسخ عمومی برای مشتری',
+            'is_internal' => false,
+        ]);
+
+        TicketComment::factory()->internal()->create([
+            'ticket_id' => $ticket->id,
+            'user_id'   => $data['assignedStaff']->id,
+            'message'   => 'یادداشت محرمانه کارشناسان',
+        ]);
+
+        $response = $this->actingAs($data['customer'])
+            ->getJson(route('user.tickets.show', $ticket))
+            ->assertOk();
+
+        $comments = collect($response->json('data.comments'));
+        $this->assertTrue($comments->contains('message', 'پاسخ عمومی برای مشتری'));
+        $this->assertFalse($comments->contains('message', 'یادداشت محرمانه کارشناسان'));
+
+        
+    }
+
+    public function test_assigned_staff_show_json_includes_internal_comments(): void
+    {
+        $data = $this->createScenarioData();
+
+        $ticket = Ticket::factory()->create([
+            'user_id'     => $data['customer']->id,
+            'assigned_to' => $data['assignedStaff']->id,
+        ]);
+
+        TicketComment::factory()->internal()->create([
+            'ticket_id' => $ticket->id,
+            'user_id'   => $data['assignedStaff']->id,
+            'message'   => 'یادداشت محرمانه کارشناسان',
+        ]);
+
+        $response = $this->actingAs($data['assignedStaff'])
+            ->getJson(route('user.tickets.show', $ticket))
+            ->assertOk();
+
+        $comments = collect($response->json('data.comments'));
+        $this->assertTrue($comments->contains('message', 'یادداشت محرمانه کارشناسان'));
     }
 }
