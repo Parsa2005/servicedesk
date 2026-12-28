@@ -55,14 +55,14 @@ class PanelTicketPolicy
             return false;
         }
 
-        $isAuthor = ($ticket->user_id === $user->id);
+        $isAuthor = ((int) $ticket->user_id === (int) $user->id);
         $isManager = $user->roles()->where('slug', 'company-manager')->exists();
 
         if ($isAuthor || $isManager) {
             return true;
         }
 
-        if ($user->department_id && $ticket->department_id !== $user->department_id && ! $user->hasPermission('tickets.view-all')) {
+        if ($user->department_id && (int) $ticket->department_id !== (int) $user->department_id && ! $user->hasPermission('tickets.view-all')) {
             return false;
         }
 
@@ -75,12 +75,11 @@ class PanelTicketPolicy
             return true;
         }
 
-
         if (! $this->canAccessTicket($user, $ticket)) {
             return false;
         }
 
-        $isAuthor = ($ticket->user_id === $user->id);
+        $isAuthor = ((int) $ticket->user_id === (int) $user->id);
         $isManager = $user->roles()->where('slug', 'company-manager')->exists();
 
         return $isAuthor || $isManager || $user->hasPermission('tickets.reply');
@@ -92,7 +91,27 @@ class PanelTicketPolicy
             return true;
         }
 
-        return $this->canAccessTicket($user, $ticket);
+        if (! $this->canAccessTicket($user, $ticket)) {
+            return false;
+        }
+
+        return $user->roles()->where('slug', 'company-manager')->exists()
+            || $user->hasPermission('tickets.manage');
+    }
+
+    public function assign(User $user, Ticket $ticket): bool
+    {
+        if ($user->level === 'creator') {
+            return true;
+        }
+
+        if (! $this->canAccessTicket($user, $ticket)) {
+            return false;
+        }
+
+        return $user->roles()->where('slug', 'company-manager')->exists()
+            || $user->hasPermission('tickets.manage')
+            || $user->hasPermission('tickets.assign');
     }
 
     public function close(User $user, Ticket $ticket): bool
@@ -101,16 +120,16 @@ class PanelTicketPolicy
             return true;
         }
 
-        if (! $this->manage($user, $ticket)) {
+        if (! $this->canAccessTicket($user, $ticket)) {
             return false;
         }
 
-        $isAuthor = ($ticket->user_id === $user->id);
+        $isAuthor = ((int) $ticket->user_id === (int) $user->id);
         $isManager = $user->roles()->where('slug', 'company-manager')->exists();
         $hasManagePermission = ($isManager
             || $user->hasPermission('tickets.manage')
             || $user->hasPermission('tickets.close')
-            || $ticket->department_id === $user->department_id);
+            || ((int) $ticket->department_id === (int) $user->department_id));
 
         return $isAuthor || $hasManagePermission;
     }
@@ -120,8 +139,8 @@ class PanelTicketPolicy
         if ($user->level === 'creator') {
             return true;
         }
-        
-        if (! $this->manage($user, $ticket)) {
+
+        if (! $this->canAccessTicket($user, $ticket)) {
             return false;
         }
 

@@ -87,6 +87,24 @@ class TicketPolicy
             || $user->hasPermission('tickets.reply');
     }
 
+
+    public function assign(User $user, Ticket $ticket): bool
+    {
+        if ($user->isCreator()) {
+            return true;
+        }
+
+        if (! $this->isRelatedCompany($user, $ticket)) {
+            return false;
+        }
+
+        return $user->roles()->where('slug', 'company-manager')->exists()
+            || $user->hasPermission('tickets.manage')
+            || $user->hasPermission('tickets.assign');
+    }
+
+    
+
     public function close(User $user, Ticket $ticket): bool
     {
         if ((int) $ticket->user_id === (int) $user->id) {

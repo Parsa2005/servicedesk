@@ -43,6 +43,7 @@ class AppServiceProvider extends ServiceProvider
             'manage'  => true,
             'close'   => true,
             'delete'  => true,
+            'assign' => true,
         ];
 
         foreach ($panelAbilities as $ability => $requiresTicket) {

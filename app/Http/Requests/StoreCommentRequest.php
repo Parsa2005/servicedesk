@@ -15,6 +15,16 @@ class StoreCommentRequest extends FormRequest
         return $this->user()->can('reply', $ticket);
     }
 
+    protected function prepareForValidation(): void
+    {
+        $ticket = $this->route('ticket');
+        $user = $this->user();
+
+        if ($ticket && $user && $this->has('assigned_to') && ! $user->can('assign', $ticket)) {
+            $this->request->remove('assigned_to');
+        }
+    }
+
     
     public function rules(): array
     {

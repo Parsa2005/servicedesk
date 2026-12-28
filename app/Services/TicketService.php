@@ -91,10 +91,12 @@ class TicketService
 
     public function addComment(Request $request, Ticket $ticket, User $authUser): array
     {
-        $newAssigneeId = $request->input('assigned_to');
+        $canAssign = $authUser->can('assign', $ticket);
+        $newAssigneeId = $canAssign ? $request->input('assigned_to') : null;
         $message = $request->body;
+        $previousAssigneeId = $ticket->assigned_to;
 
-        if ($newAssigneeId && $newAssigneeId != $ticket->assigned_to) {
+        if ($newAssigneeId && (int) $newAssigneeId !== (int) $previousAssigneeId) {
             $newAssignee = User::find($newAssigneeId);
             if ($newAssignee) {
                 $message .= "\n\n[🔄 ارجاع سیستم: این تیکت توسط " . $authUser->name . " به " . $newAssignee->name . " (" . optional($newAssignee->department)->name . " - " . optional($newAssignee->company)->name . ") ارجاع داده شد.]";
@@ -102,15 +104,13 @@ class TicketService
         }
 
         $comment = $ticket->comments()->create([
-            'user_id' => $authUser->id,
-            'message' => $message,
-            'is_internal' => (bool) ($data['is_internal'] ?? false),
+            'user_id'     => $authUser->id,
+            'message'     => $message,
+            'is_internal' => $request->boolean('is_internal'),
         ]);
 
-        $previousAssigneeId = $ticket->assigned_to;
-
-        if ($request->filled('assigned_to')) {
-            $ticket->update(['assigned_to' => $request->assigned_to]);
+        if ($newAssigneeId && (int) $newAssigneeId !== (int) $previousAssigneeId) {
+            $ticket->update(['assigned_to' => $newAssigneeId]);
         }
 
         if ($request->hasFile('attachments')) {
@@ -126,20 +126,21 @@ class TicketService
             }
         }
 
-        if ($ticket->status === 'open' && $ticket->user_id !== $authUser->id) {
+        if ($ticket->status === 'open' && (int) $ticket->user_id !== (int) $authUser->id) {
             $ticket->update(['status' => 'in_progress']);
         }
 
-        if ($ticket->user_id !== $authUser->id && $ticket->user) {
+        if ((int) $ticket->user_id !== (int) $authUser->id && $ticket->user) {
             $ticket->user->notify(new TicketNotification($ticket, 'کاربر ' . $authUser->name . ' به تیکت شما پاسخ داد.'));
         }
 
-        if ($newAssigneeId && $newAssigneeId != $previousAssigneeId && $newAssigneeId != $authUser->id) {
+        if ($newAssigneeId && (int) $newAssigneeId !== (int) $previousAssigneeId && (int) $newAssigneeId !== (int) $authUser->id) {
             $newAssigneeUser = User::find($newAssigneeId);
             if ($newAssigneeUser) {
                 $newAssigneeUser->notify(new TicketNotification($ticket, 'تیکت "' . $ticket->subject . '" به شما ارجاع داده شد.'));
             }
         }
+
         return [$ticket, $comment];
     }
 

@@ -103,7 +103,7 @@ class TicketController extends Controller
 
     public function assign(Request $request, Ticket $ticket)
     {
-        Gate::authorize('panel.tickets.manage', $ticket);
+        Gate::authorize('panel.tickets.assign', $ticket);
 
         $request->validate([
             'assigned_to' => ['required', 'exists:users,id'],
