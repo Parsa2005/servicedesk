@@ -99,7 +99,7 @@ class TicketPolicyTest extends TestCase
         $this->assertFalse($this->policy->close($unassignedStaff, $ticket));
     }
 
-    public function test_creator_can_view_and_close_independent_ticket_but_not_reply(): void
+    public function test_creator_can_view_assign_and_close_independent_ticket_but_not_reply(): void
     {
         $company = Company::factory()->create();
         $dept = $this->makeDepartment($company);
@@ -110,6 +110,7 @@ class TicketPolicyTest extends TestCase
 
         $this->assertTrue($this->policy->view($creator, $ticket));
         $this->assertFalse($this->policy->reply($creator, $ticket));
+        $this->assertTrue($this->policy->assign($creator, $ticket));
         $this->assertTrue($this->policy->close($creator, $ticket));
     }
 
@@ -138,7 +139,7 @@ class TicketPolicyTest extends TestCase
         $this->assertTrue($this->policy->close($author, $ticket));
     }
 
-    public function test_company_ticket_colleague_can_view_but_cannot_reply_or_close(): void
+    public function test_company_ticket_colleague_can_view_but_cannot_reply_assign_or_close(): void
     {
         $companyA = Company::factory()->create();
         $deptA = $this->makeDepartment($companyA, 'dept-a');
@@ -161,10 +162,11 @@ class TicketPolicyTest extends TestCase
 
         $this->assertTrue($this->policy->view($colleague, $ticket));
         $this->assertFalse($this->policy->reply($colleague, $ticket));
+        $this->assertFalse($this->policy->assign($colleague, $ticket));
         $this->assertFalse($this->policy->close($colleague, $ticket));
     }
 
-    public function test_unrelated_company_user_cannot_view_reply_or_close_company_ticket(): void
+    public function test_unrelated_company_user_cannot_view_reply_assign_or_close_company_ticket(): void
     {
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
@@ -188,6 +190,7 @@ class TicketPolicyTest extends TestCase
 
         $this->assertFalse($this->policy->view($outsider, $ticket));
         $this->assertFalse($this->policy->reply($outsider, $ticket));
+        $this->assertFalse($this->policy->assign($outsider, $ticket));
         $this->assertFalse($this->policy->close($outsider, $ticket));
     }
 

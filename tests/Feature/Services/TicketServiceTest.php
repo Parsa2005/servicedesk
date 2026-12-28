@@ -14,6 +14,7 @@ use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -67,6 +68,26 @@ class TicketServiceTest extends TestCase
             'status'            => 'open',
         ], $overrides));
     }
+
+    private function grantAssignPermission(User $user, Ticket $ticket): void
+     {
+
+        Gate::before(function (User $authUser, string $ability, array $arguments = []) use ($user, $ticket) {
+            if ($ability !== 'assign') {
+                return null;
+            }
+
+            $targetTicket = $arguments[0] ?? null;
+
+            if ($targetTicket instanceof Ticket
+                && (int) $authUser->id === (int) $user->id
+                && (int) $targetTicket->id === (int) $ticket->id) {
+                return true;
+            }
+
+            return null;
+         });
+     }
 
     public function test_create_ticket_sets_open_status_and_sla_due_at_from_company_sla(): void
     {
@@ -204,6 +225,7 @@ class TicketServiceTest extends TestCase
         ]);
 
         $ticket = $this->createTicketFixture($company, $department, $category, $author);
+        $this->grantAssignPermission($staff, $ticket);
 
         $request = Request::create('/tickets/' . $ticket->id . '/comments', 'POST', [
             'body'        => 'بررسی انجام شد',
@@ -215,6 +237,45 @@ class TicketServiceTest extends TestCase
         $this->assertSame('in_progress', $updatedTicket->status);
         $this->assertSame((int) $newAssignee->id, (int) $updatedTicket->assigned_to);
         $this->assertStringContainsString('ارجاع سیستم', $comment->message);
+    }
+
+    public function test_add_comment_does_not_reassign_when_user_lacks_assign_permission(): void
+    {
+        Notification::fake();
+
+        $company = Company::factory()->create(['name' => 'شرکت اصلی']);
+        $department = $this->makeDepartment($company, 'tech');
+        $category = $this->makeCategory();
+
+        $author = User::factory()->create(['name' => 'کاربر شاکی', 'level' => 'user', 'company_id' => $company->id]);
+        $staff = User::factory()->create(['name' => 'پشتیبان یک', 'level' => 'user', 'company_id' => $company->id]);
+        $existingAssignee = User::factory()->create([
+            'name'          => 'کارشناس اول',
+            'level'         => 'user',
+            'company_id'    => $company->id,
+            'department_id' => $department->id,
+        ]);
+        $newAssignee = User::factory()->create([
+            'name'          => 'کارشناس دو',
+            'level'         => 'user',
+            'company_id'    => $company->id,
+            'department_id' => $department->id,
+        ]);
+
+        $ticket = $this->createTicketFixture($company, $department, $category, $author, [
+            'assigned_to' => $existingAssignee->id,
+        ]);
+
+        $request = Request::create('/tickets/' . $ticket->id . '/comments', 'POST', [
+            'body'        => 'فقط پاسخ ثبت شد',
+            'assigned_to' => $newAssignee->id,
+        ]);
+
+        [$updatedTicket, $comment] = $this->service->addComment($request, $ticket, $staff);
+
+        $this->assertSame((int) $existingAssignee->id, (int) $updatedTicket->assigned_to);
+        $this->assertStringNotContainsString('ارجاع سیستم', $comment->message);
+        Notification::assertNotSentTo($newAssignee, TicketNotification::class);
     }
 
     public function test_add_comment_stores_attachments_and_notifies_participants(): void
@@ -236,6 +297,8 @@ class TicketServiceTest extends TestCase
         ]);
 
         $ticket = $this->createTicketFixture($company, $department, $category, $author);
+        $this->grantAssignPermission($staff, $ticket);
+
         $attachment = UploadedFile::fake()->create('log.txt', 10);
 
         $request = Request::create('/tickets/' . $ticket->id . '/comments', 'POST', [

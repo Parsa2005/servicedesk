@@ -9,7 +9,6 @@ use App\Models\TicketCategory;
 use App\Models\User;
 use App\Policies\PanelTicketPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Gate;
 use Tests\TestCase;
 
 class PanelTicketPolicyTest extends TestCase
@@ -76,11 +75,10 @@ class PanelTicketPolicyTest extends TestCase
         $this->assertTrue($this->policy->view($creator, $ticket));
         $this->assertTrue($this->policy->reply($creator, $ticket));
         $this->assertTrue($this->policy->manage($creator, $ticket));
+        $this->assertTrue($this->policy->assign($creator, $ticket));
         $this->assertTrue($this->policy->close($creator, $ticket));
         $this->assertTrue($this->policy->delete($creator, $ticket));
     }
-
-    
 
     public function test_author_can_view_reply_and_close_own_ticket(): void
     {
@@ -103,7 +101,7 @@ class PanelTicketPolicyTest extends TestCase
         $this->assertTrue($this->policy->reply($author, $ticket));
     }
 
-    public function test_same_department_staff_can_view_but_cannot_reply_or_delete(): void
+    public function test_same_department_staff_can_view_but_cannot_reply_manage_assign_or_delete(): void
     {
         $company = Company::factory()->create();
         $deptA = $this->makeDepartment($company, 'dept-a');
@@ -120,6 +118,8 @@ class PanelTicketPolicyTest extends TestCase
 
         $this->assertTrue($this->policy->view($sameDeptStaff, $ticket));
         $this->assertFalse($this->policy->reply($sameDeptStaff, $ticket));
+        $this->assertFalse($this->policy->manage($sameDeptStaff, $ticket));
+        $this->assertFalse($this->policy->assign($sameDeptStaff, $ticket));
         $this->assertFalse($this->policy->delete($sameDeptStaff, $ticket));
     }
 
@@ -143,7 +143,7 @@ class PanelTicketPolicyTest extends TestCase
         $this->assertFalse($this->policy->delete($otherDeptStaff, $ticket));
     }
 
-    public function test_unrelated_company_user_cannot_view_or_manage_ticket(): void
+    public function test_unrelated_company_user_cannot_view_manage_assign_or_close_ticket(): void
     {
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
@@ -167,6 +167,7 @@ class PanelTicketPolicyTest extends TestCase
         $this->assertFalse($this->policy->view($outsider, $ticket));
         $this->assertFalse($this->policy->reply($outsider, $ticket));
         $this->assertFalse($this->policy->manage($outsider, $ticket));
+        $this->assertFalse($this->policy->assign($outsider, $ticket));
         $this->assertFalse($this->policy->close($outsider, $ticket));
         $this->assertFalse($this->policy->delete($outsider, $ticket));
     }

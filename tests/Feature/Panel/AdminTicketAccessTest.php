@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\Ticket;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
@@ -128,6 +129,31 @@ class AdminTicketAccessTest extends TestCase
                 'assigned_to' => $expertB->id,
             ])
             ->assertForbidden();
+    }
+
+    public function test_same_company_user_with_reply_permission_cannot_assign_ticket(): void
+    {
+        if (! Route::has('panel.tickets.assign')) {
+            $this->markTestSkipped('Route [panel.tickets.assign] is not defined.');
+        }
+
+        $company = Company::factory()->create();
+        $user = User::factory()->create([
+            'level'      => 'user',
+            'company_id' => $company->id,
+        ]);
+        $expert = $this->createCompanyAdmin($company);
+        $ticket = $this->createCompanyTicket($company);
+
+        Gate::define('panel.tickets.assign', fn () => false);
+
+        $this->actingAs($user)
+            ->post(route('panel.tickets.assign', $ticket), [
+                'assigned_to' => $expert->id,
+            ])
+            ->assertForbidden();
+
+        $this->assertNull($ticket->fresh()->assigned_to);
     }
 
     public function test_creator_can_assign_expert_to_open_ticket(): void
