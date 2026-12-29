@@ -136,7 +136,7 @@ class PanelTicketService
 
         if ($request->hasFile('attachment')) {
             $file = $request->file('attachment');
-            $path = $file->store('ticket-comment-attachments', 'public');
+            $path = $file->store('ticket-comment-attachments', 'local');
 
             $comment->attachments()->create([
                 'ticket_id' => $ticket->id,
@@ -168,7 +168,7 @@ class PanelTicketService
 
         if ($request->hasFile('attachment')) {
             $file = $request->file('attachment');
-            $path = $file->store('ticket-attachments', 'public');
+            $path = $file->store('ticket-attachments', 'local');
 
             $ticket->attachments()->create([
                 'file_path' => $path,

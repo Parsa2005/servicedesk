@@ -206,7 +206,7 @@ class PanelTicketServiceTest extends TestCase
 
     public function test_store_comment_stores_attachment_and_updates_status(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
 
         $company = Company::factory()->create();
         $dept = $this->makeDepartment($company);
@@ -230,12 +230,12 @@ class PanelTicketServiceTest extends TestCase
         $this->assertEquals('in_progress', $ticket->status);
         $this->assertCount(1, $ticket->comments);
         $this->assertCount(1, $ticket->comments->first()->attachments);
-        Storage::disk('public')->assertExists($ticket->comments->first()->attachments->first()->file_path);
+        Storage::disk('local')->assertExists($ticket->comments->first()->attachments->first()->file_path);
     }
 
     public function test_update_ticket_updates_fields_and_stores_attachment(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
 
         $company = Company::factory()->create();
         $dept = $this->makeDepartment($company);
@@ -266,6 +266,6 @@ class PanelTicketServiceTest extends TestCase
 
         $ticketAttachment = $ticket->attachments->firstWhere('file_name', 'ticket-doc.png');
         $this->assertNotNull($ticketAttachment);
-        Storage::disk('public')->assertExists($ticketAttachment->file_path);
+        Storage::disk('local')->assertExists($ticketAttachment->file_path);
     }
 }
