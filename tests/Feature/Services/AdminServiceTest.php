@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\AdminService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class AdminServiceTest extends TestCase
@@ -93,6 +94,10 @@ class AdminServiceTest extends TestCase
     public function test_update_user_syncs_roles_for_admin(): void
     {
         $company = Company::factory()->create();
+        $actor = User::factory()->create([
+            'level'      => 'admin',
+            'company_id' => $company->id,
+        ]);
         $user = User::factory()->create([
             'level'      => 'user',
             'company_id' => $company->id,
@@ -103,6 +108,7 @@ class AdminServiceTest extends TestCase
             'level' => 'admin',
             'roles' => [$role->id],
         ]);
+        $adminRequest->setUserResolver(fn () => $actor);
 
         $this->service->updateUser($adminRequest, $user);
         $user->refresh();
@@ -111,9 +117,63 @@ class AdminServiceTest extends TestCase
         $this->assertTrue($user->roles()->where('roles.id', $role->id)->exists());
     }
 
+    public function test_update_user_rejects_roles_outside_allowed_company_scope(): void
+    {
+        $companyA = Company::factory()->create();
+        $companyB = Company::factory()->create();
+
+        $actor = User::factory()->create([
+            'level'      => 'admin',
+            'company_id' => $companyA->id,
+        ]);
+        $user = User::factory()->create([
+            'level'      => 'user',
+            'company_id' => $companyA->id,
+        ]);
+        $roleB = $this->makeRole($companyB, 'نقش شرکت ب', 'role-b');
+
+        $request = Request::create('/panel/users/' . $user->id, 'PUT', [
+            'level' => 'admin',
+            'roles' => [$roleB->id],
+        ]);
+        $request->setUserResolver(fn () => $actor);
+
+        $this->expectException(ValidationException::class);
+
+        $this->service->updateUser($request, $user);
+    }
+
+    public function test_creator_can_sync_roles_from_any_company(): void
+    {
+        $creator = User::factory()->create(['level' => 'creator']);
+        $companyA = Company::factory()->create();
+        $companyB = Company::factory()->create();
+
+        $user = User::factory()->create([
+            'level'      => 'user',
+            'company_id' => $companyA->id,
+        ]);
+        $roleB = $this->makeRole($companyB, 'نقش سراسری/شرکت ب', 'role-b');
+
+        $request = Request::create('/panel/users/' . $user->id, 'PUT', [
+            'level' => 'admin',
+            'roles' => [$roleB->id],
+        ]);
+        $request->setUserResolver(fn () => $creator);
+
+        $this->service->updateUser($request, $user);
+        $user->refresh();
+
+        $this->assertTrue($user->roles()->where('roles.id', $roleB->id)->exists());
+    }
+
     public function test_update_user_detaches_roles_when_downgraded_to_user(): void
     {
         $company = Company::factory()->create();
+        $actor = User::factory()->create([
+            'level'      => 'admin',
+            'company_id' => $company->id,
+        ]);
         $user = User::factory()->create([
             'level'      => 'admin',
             'company_id' => $company->id,
@@ -124,6 +184,7 @@ class AdminServiceTest extends TestCase
         $downgradeRequest = Request::create('/panel/users/' . $user->id, 'PUT', [
             'level' => 'user',
         ]);
+        $downgradeRequest->setUserResolver(fn () => $actor);
 
         $this->service->updateUser($downgradeRequest, $user);
         $user->refresh();

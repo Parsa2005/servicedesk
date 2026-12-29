@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class AdminService
 {
@@ -67,7 +69,42 @@ class AdminService
         ]);
 
         if ($request->level === 'admin') {
-            $user->roles()->sync($request->roles ?? []);
+            $roleIds = collect($request->input('roles', []))
+                ->filter(fn ($id) => is_string($id) || is_numeric($id))
+                ->map(fn ($id) => trim((string) $id))
+                ->filter(fn (string $id) => $id !== '')
+                ->unique()
+                ->values();
+
+            $authUser = $request->user() ?? auth()->user();
+
+            if ($authUser && ! ($authUser->level === 'creator' || (method_exists($authUser, 'isCreator') && $authUser->isCreator()))) {
+                $scope = $this->resolveCompanyScope($authUser);
+
+                $allowedCompanyIds = match (true) {
+                    is_array($scope) => array_map('intval', $scope),
+                    $scope !== null  => [(int) $scope],
+                    default          => [],
+                };
+
+                if ($roleIds->isNotEmpty()) {
+                    $allowedRoleIds = Role::query()
+                        ->whereIn('id', $roleIds->all())
+                        ->whereIn('company_id', $allowedCompanyIds)
+                        ->pluck('id')
+                        ->map(fn ($id) => (string) $id);
+
+                    $invalidRoleIds = $roleIds->diff($allowedRoleIds);
+
+                    if ($invalidRoleIds->isNotEmpty()) {
+                        throw ValidationException::withMessages([
+                            'roles' => ['یک یا چند نقش انتخاب‌شده خارج از محدوده شرکت‌های مجاز شما است.'],
+                        ]);
+                    }
+                }
+            }
+
+            $user->roles()->sync($roleIds->all());
         } else {
             $user->roles()->detach();
         }
