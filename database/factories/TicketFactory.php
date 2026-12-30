@@ -36,28 +36,33 @@ class TicketFactory extends Factory
 
         return [
             'company_id' => $companyId,
-            'target_company_id' => $companyId,
-            'department_id' => function () use ($companyId) {
-                if ($department = Department::query()->where('company_id', $companyId)->first()) {
+            'target_company_id' => fn (array $attributes) => $attributes['company_id'] ?? $companyId,
+            'department_id' => function (array $attributes) use ($companyId) {
+                $resolvedCompanyId = $attributes['company_id'] ?? $companyId;
+
+                if ($department = Department::query()->where('company_id', $resolvedCompanyId)->first()) {
                     return $department->id;
                 }
 
                 $word = fake()->unique()->word();
 
                 return Department::create([
-                    'company_id' => $companyId,
+                    'company_id' => $resolvedCompanyId,
                     'name' => 'General ' . $word,
                     'slug' => Str::slug('dept-' . $word . '-' . fake()->unique()->numberBetween(100, 9999)),
                 ])->id;
             },
-            'category_id' => function () {
-                if ($category = TicketCategory::query()->first()) {
+            'category_id' => function (array $attributes) use ($companyId) {
+                $resolvedCompanyId = $attributes['company_id'] ?? $companyId;
+
+                if ($category = TicketCategory::query()->where('company_id', $resolvedCompanyId)->first()) {
                     return $category->id;
                 }
 
                 $word = fake()->unique()->word();
 
                 return TicketCategory::create([
+                    'company_id' => $resolvedCompanyId,
                     'name' => 'Support ' . $word,
                     'slug' => Str::slug('cat-' . $word . '-' . fake()->unique()->numberBetween(100, 9999)),
                 ])->id;

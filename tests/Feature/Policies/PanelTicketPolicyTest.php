@@ -9,7 +9,10 @@ use App\Models\TicketCategory;
 use App\Models\User;
 use App\Policies\PanelTicketPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
+use App\Policies\TicketPolicy;
 
 class PanelTicketPolicyTest extends TestCase
 {
@@ -32,11 +35,12 @@ class PanelTicketPolicyTest extends TestCase
         ]);
     }
 
-    private function makeCategory(string $suffix = 'cat'): TicketCategory
+    private function makeCategory(Company $company, string $suffix = 'cat'): TicketCategory
     {
         return TicketCategory::create([
-            'name' => 'دسته‌بندی',
-            'slug' => $suffix . '-' . uniqid(),
+            'company_id' => $company->id,
+            'name'       => 'دسته‌بندی',
+            'slug'       => $suffix . '-' . $company->id . '-' . uniqid(),
         ]);
     }
 
@@ -45,7 +49,7 @@ class PanelTicketPolicyTest extends TestCase
         $company = $overrides['company'] ?? Company::factory()->create();
         $targetCompany = $overrides['target_company'] ?? $company;
         $department = $overrides['department'] ?? $this->makeDepartment($company);
-        $category = $overrides['category'] ?? $this->makeCategory();
+        $category = $overrides['category'] ?? $this->makeCategory($company);
         $author = $overrides['author'] ?? User::factory()->create([
             'level'      => 'user',
             'company_id' => $company->id,
@@ -66,10 +70,23 @@ class PanelTicketPolicyTest extends TestCase
         ], $overrides));
     }
 
-    public function test_creator_has_full_panel_ticket_access_via_policy(): void
+    private function resolvePanelTicketShowRouteName(): ?string
+    {
+        foreach (['panel.tickets.show', 'admin.tickets.show'] as $name) {
+            if (Route::has($name)) {
+                return $name;
+            }
+        }
+
+        return null;
+    }
+
+    public function test_creator_has_full_panel_ticket_access_via_policy_and_gate(): void
     {
         $creator = User::factory()->create(['level' => 'creator']);
         $ticket = $this->makeTicket();
+
+        $this->assertInstanceOf(TicketPolicy::class, Gate::getPolicyFor(Ticket::class));
 
         $this->assertTrue($this->policy->viewAny($creator));
         $this->assertTrue($this->policy->view($creator, $ticket));
@@ -78,6 +95,14 @@ class PanelTicketPolicyTest extends TestCase
         $this->assertTrue($this->policy->assign($creator, $ticket));
         $this->assertTrue($this->policy->close($creator, $ticket));
         $this->assertTrue($this->policy->delete($creator, $ticket));
+
+        $this->assertTrue(Gate::forUser($creator)->allows('panel.tickets.viewAny'));
+        $this->assertTrue(Gate::forUser($creator)->allows('panel.tickets.view', $ticket));
+        $this->assertTrue(Gate::forUser($creator)->allows('panel.tickets.reply', $ticket));
+        $this->assertTrue(Gate::forUser($creator)->allows('panel.tickets.manage', $ticket));
+        $this->assertTrue(Gate::forUser($creator)->allows('panel.tickets.assign', $ticket));
+        $this->assertTrue(Gate::forUser($creator)->allows('panel.tickets.close', $ticket));
+        $this->assertTrue(Gate::forUser($creator)->allows('panel.tickets.delete', $ticket));
     }
 
     public function test_author_can_view_reply_and_close_own_ticket(): void
@@ -143,7 +168,7 @@ class PanelTicketPolicyTest extends TestCase
         $this->assertFalse($this->policy->delete($otherDeptStaff, $ticket));
     }
 
-    public function test_unrelated_company_user_cannot_view_manage_assign_or_close_ticket(): void
+    public function test_unrelated_company_user_cannot_view_manage_assign_or_close_ticket_via_policy_and_route(): void
     {
         $companyA = Company::factory()->create();
         $companyB = Company::factory()->create();
@@ -170,5 +195,16 @@ class PanelTicketPolicyTest extends TestCase
         $this->assertFalse($this->policy->assign($outsider, $ticket));
         $this->assertFalse($this->policy->close($outsider, $ticket));
         $this->assertFalse($this->policy->delete($outsider, $ticket));
+
+        if (Gate::has('panel.tickets.view')) {
+            $this->assertTrue(Gate::forUser($outsider)->denies('panel.tickets.view', $ticket));
+        }
+
+        $routeName = $this->resolvePanelTicketShowRouteName();
+        if ($routeName !== null) {
+            $this->actingAs($outsider)
+                ->get(route($routeName, $ticket))
+                ->assertForbidden();
+        }
     }
 }
