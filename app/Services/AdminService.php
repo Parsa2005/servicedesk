@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class AdminService
@@ -14,14 +15,26 @@ class AdminService
         return $user->roles()->where('slug', 'company-manager')->exists();
     }
 
-    protected function resolveCompanyScope(User $authUser): null|array|int
+    protected function isCreatorUser(User $user): bool
     {
-        if ($authUser->level === 'creator' || (method_exists($authUser, 'isCreator') && $authUser->isCreator())) {
+        return $user->level === 'creator'
+            || (method_exists($user, 'isCreator') && $user->isCreator());
+    }
+
+    protected function resolveCompanyScope(User $authUser): null|array|int|string
+    {
+        if ($this->isCreatorUser($authUser)) {
             return null;
         }
 
         if ($this->isCompanyManager($authUser) && $authUser->company) {
-            return $authUser->company->getDescendantCompanyIds();
+            $ids = $authUser->company->getDescendantCompanyIds();
+            $ids[] = $authUser->company->id;
+
+            return array_values(array_unique(array_filter(
+                array_map(fn ($id) => (string) $id, $ids),
+                fn ($id) => $id !== ''
+            )));
         }
 
         return $authUser->company_id;
@@ -36,7 +49,7 @@ class AdminService
             $query->whereIn('company_id', $scope);
 
             if ($request->filled('company_id')) {
-                $companyId = (int) $request->company_id;
+                $companyId = (string) $request->company_id;
                 if (in_array($companyId, $scope, true)) {
                     $query->where('company_id', $companyId);
                 } else {
@@ -64,11 +77,10 @@ class AdminService
 
     public function updateUser(Request $request, User $user): void
     {
-        $user->update([
-            'level' => $request->level,
-        ]);
+        $level = $request->level;
+        $roleIds = collect();
 
-        if ($request->level === 'admin') {
+        if ($level === 'admin') {
             $roleIds = collect($request->input('roles', []))
                 ->filter(fn ($id) => is_string($id) || is_numeric($id))
                 ->map(fn ($id) => trim((string) $id))
@@ -78,41 +90,53 @@ class AdminService
 
             $authUser = $request->user() ?? auth()->user();
 
-            if ($authUser && ! ($authUser->level === 'creator' || (method_exists($authUser, 'isCreator') && $authUser->isCreator()))) {
+            if ($authUser && ! $this->isCreatorUser($authUser) && $roleIds->isNotEmpty()) {
                 $scope = $this->resolveCompanyScope($authUser);
 
                 $allowedCompanyIds = match (true) {
-                    is_array($scope) => array_map('intval', $scope),
-                    $scope !== null  => [(int) $scope],
+                    is_array($scope) => array_values(array_unique(array_map('strval', $scope))),
+                    $scope !== null  => [(string) $scope],
                     default          => [],
                 };
 
-                if ($roleIds->isNotEmpty()) {
-                    $allowedRoleIds = Role::query()
-                        ->whereIn('id', $roleIds->all())
-                        ->whereIn('company_id', $allowedCompanyIds)
-                        ->pluck('id')
-                        ->map(fn ($id) => (string) $id);
+                $allowedRoleIds = Role::query()
+                    ->whereIn('id', $roleIds->all())
+                    ->where(function ($q) use ($allowedCompanyIds) {
+                        $q->whereNull('company_id');
 
-                    $invalidRoleIds = $roleIds->diff($allowedRoleIds);
+                        if (! empty($allowedCompanyIds)) {
+                            $q->orWhereIn('company_id', $allowedCompanyIds);
+                        }
+                    })
+                    ->pluck('id')
+                    ->map(fn ($id) => (string) $id);
 
-                    if ($invalidRoleIds->isNotEmpty()) {
-                        throw ValidationException::withMessages([
-                            'roles' => ['یک یا چند نقش انتخاب‌شده خارج از محدوده شرکت‌های مجاز شما است.'],
-                        ]);
-                    }
+                $invalidRoleIds = $roleIds->diff($allowedRoleIds);
+
+                if ($invalidRoleIds->isNotEmpty()) {
+                    throw ValidationException::withMessages([
+                        'roles' => ['یک یا چند نقش انتخاب‌شده خارج از محدوده شرکت‌های مجاز شما است.'],
+                    ]);
                 }
             }
-
-            $user->roles()->sync($roleIds->all());
-        } else {
-            $user->roles()->detach();
         }
+
+        DB::transaction(function () use ($user, $level, $roleIds) {
+            $user->update(['level' => $level]);
+
+            if ($level === 'admin') {
+                $user->roles()->sync($roleIds->all());
+            } else {
+                $user->roles()->detach();
+            }
+        });
     }
 
     public function deleteUser(User $user): void
     {
-        $user->roles()->detach();
-        $user->delete();
+        DB::transaction(function () use ($user) {
+            $user->roles()->detach();
+            $user->delete();
+        });
     }
 }

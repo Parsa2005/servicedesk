@@ -13,20 +13,18 @@ use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
         //
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
-        Gate::before(function ($user, $ability) {
+        Gate::before(function (?User $user, string $ability) {
+            if (! $user) {
+                return null;
+            }
+
             if ($user->level === 'creator' || (method_exists($user, 'isCreator') && $user->isCreator())) {
                 return true;
             }
@@ -43,7 +41,7 @@ class AppServiceProvider extends ServiceProvider
             'manage'  => true,
             'close'   => true,
             'delete'  => true,
-            'assign' => true,
+            'assign'  => true,
         ];
 
         foreach ($panelAbilities as $ability => $requiresTicket) {
@@ -75,7 +73,7 @@ class AppServiceProvider extends ServiceProvider
                     });
                 }
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             //
         }
     }
