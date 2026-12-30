@@ -7,29 +7,75 @@ use App\Models\User;
 
 class TicketPolicy
 {
-    protected function isRelatedCompany(User $user, Ticket $ticket): bool
+    protected function isCompanyManager(User $user): bool
     {
-        if (is_null($ticket->company_id) && !$user->isCreator()) {
-            return false;
+        return $user->roles()->where('slug', 'company-manager')->exists();
+    }
+
+    protected function allowedCompanyIds(User $user): array
+    {
+        if (empty($user->company_id)) {
+            return [];
         }
 
+        if ($this->isCompanyManager($user) && $user->company && method_exists($user->company, 'getDescendantCompanyIds')) {
+            return array_map('intval', $user->company->getDescendantCompanyIds());
+        }
+
+        return [(int) $user->company_id];
+    }
+
+    protected function groupCompanyIds(User $user): array
+    {
+        if ($user->company && method_exists($user->company, 'getGroupCompanies')) {
+            return $user->company->getGroupCompanies()
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+        }
+
+        return $this->allowedCompanyIds($user);
+    }
+
+    protected function hasTicketViewPermission(User $user): bool
+    {
+        return $this->isCompanyManager($user)
+            || $user->hasPermission('tickets.view')
+            || $user->hasPermission('tickets.view-all')
+            || $user->hasPermission('tickets.manage');
+    }
+
+    protected function isRelatedCompany(User $user, Ticket $ticket): bool
+    {
         if ($user->isCreator()) {
             return true;
         }
 
-        $isManager = $user->roles()->where('slug', 'company-manager')->exists();
-        if ($isManager && $user->company) {
-            $allowedIds = $user->company->getDescendantCompanyIds();
-            return in_array((int) $ticket->company_id, $allowedIds, true)
-                || in_array((int) $ticket->target_company_id, $allowedIds, true);
-        }
-
-        if (empty($user->company_id)) {
+        if (is_null($ticket->company_id)) {
             return false;
         }
 
-        return (int) $user->company_id === (int) $ticket->company_id
-            || (int) $user->company_id === (int) $ticket->target_company_id;
+        if (! $this->hasTicketViewPermission($user)) {
+            return false;
+        }
+
+        $ticketCompanies = array_values(array_filter([
+            $ticket->company_id !== null ? (int) $ticket->company_id : null,
+            $ticket->target_company_id !== null ? (int) $ticket->target_company_id : null,
+        ]));
+
+        if (empty($ticketCompanies)) {
+            return false;
+        }
+
+        $allowedIds = $this->allowedCompanyIds($user);
+        if (! empty($allowedIds) && ! empty(array_intersect($ticketCompanies, $allowedIds))) {
+            return true;
+        }
+
+        $groupIds = $this->groupCompanyIds($user);
+
+        return ! empty($groupIds) && ! empty(array_intersect($ticketCompanies, $groupIds));
     }
 
     public function viewAny(User $user): bool
@@ -39,7 +85,7 @@ class TicketPolicy
 
     public function view(User $user, Ticket $ticket): bool
     {
-        if ($user->isCreator() || $user->hasPermission('tickets.view-all')) {
+        if ($user->isCreator()) {
             return true;
         }
 
@@ -47,7 +93,7 @@ class TicketPolicy
             return true;
         }
 
-        if (is_null($ticket->company_id)) {
+        if (is_null($ticket->company_id) || ! $this->hasTicketViewPermission($user)) {
             return false;
         }
 
@@ -70,7 +116,7 @@ class TicketPolicy
 
     public function reply(User $user, Ticket $ticket): bool
     {
-        if (!$this->view($user, $ticket)) {
+        if (! $this->view($user, $ticket)) {
             return false;
         }
 
@@ -82,11 +128,10 @@ class TicketPolicy
             return false;
         }
 
-        return $user->isCreator()
-            || $user->roles()->where('slug', 'company-manager')->exists()
-            || $user->hasPermission('tickets.reply');
+        return $this->isCompanyManager($user)
+            || $user->hasPermission('tickets.reply')
+            || $user->hasPermission('tickets.manage');
     }
-
 
     public function assign(User $user, Ticket $ticket): bool
     {
@@ -98,12 +143,10 @@ class TicketPolicy
             return false;
         }
 
-        return $user->roles()->where('slug', 'company-manager')->exists()
+        return $this->isCompanyManager($user)
             || $user->hasPermission('tickets.manage')
             || $user->hasPermission('tickets.assign');
     }
-
-    
 
     public function close(User $user, Ticket $ticket): bool
     {
@@ -111,12 +154,12 @@ class TicketPolicy
             return true;
         }
 
-        if (is_null($ticket->company_id) && !$user->isCreator()) {
+        if (is_null($ticket->company_id) && ! $user->isCreator()) {
             return false;
         }
 
         $hasManagePermission = $user->isCreator()
-            || $user->roles()->where('slug', 'company-manager')->exists()
+            || $this->isCompanyManager($user)
             || $user->hasPermission('tickets.manage')
             || $user->hasPermission('tickets.close');
 
