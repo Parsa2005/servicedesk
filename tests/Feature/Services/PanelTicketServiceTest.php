@@ -268,4 +268,6 @@ class PanelTicketServiceTest extends TestCase
         $this->assertNotNull($ticketAttachment);
         Storage::disk('local')->assertExists($ticketAttachment->file_path);
     }
+
+    
 }
