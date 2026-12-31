@@ -34,7 +34,6 @@ class TicketService
             'status'            => 'open',
             'sla_started_at'    => $now,
             'sla_due_at'        => $now->copy()->addHours($hoursToAdd),
-            // 'notified_milestones' => [],
         ]);
 
         if ($request->hasFile('attachments')) {
@@ -95,6 +94,7 @@ class TicketService
         $newAssigneeId = $canAssign ? $request->input('assigned_to') : null;
         $message = $request->body;
         $previousAssigneeId = $ticket->assigned_to;
+        $isInternal = $request->boolean('is_internal');
 
         if ($newAssigneeId && (int) $newAssigneeId !== (int) $previousAssigneeId) {
             $newAssignee = User::find($newAssigneeId);
@@ -106,7 +106,7 @@ class TicketService
         $comment = $ticket->comments()->create([
             'user_id'     => $authUser->id,
             'message'     => $message,
-            'is_internal' => $request->boolean('is_internal'),
+            'is_internal' => $isInternal,
         ]);
 
         if ($newAssigneeId && (int) $newAssigneeId !== (int) $previousAssigneeId) {
@@ -126,7 +126,11 @@ class TicketService
             }
         }
 
-        if ($ticket->status === 'open' && (int) $ticket->user_id !== (int) $authUser->id) {
+        if (! $isInternal && (int) $ticket->user_id !== (int) $authUser->id && $ticket->first_responded_at === null) {
+            $ticket->forceFill(['first_responded_at' => now()])->save();
+        }
+
+        if (! $isInternal && $ticket->status === 'open' && (int) $ticket->user_id !== (int) $authUser->id) {
             $ticket->update(['status' => 'in_progress']);
         }
 

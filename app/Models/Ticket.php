@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -7,8 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
-
-class Ticket extends Model // یا همان Ticket شما
+class Ticket extends Model
 {
     use HasFactory;
 
@@ -17,7 +17,12 @@ class Ticket extends Model // یا همان Ticket شما
     ];
 
     protected $casts = [
-        'sla_due_at' => 'datetime',
+        'sla_due_at'           => 'datetime',
+        'sla_started_at'       => 'datetime',
+        'last_sla_reminder_at' => 'datetime',
+        'first_responded_at'   => 'datetime',
+        'resolved_at'          => 'datetime',
+        'closed_at'            => 'datetime',
     ];
 
     protected static function boot()
@@ -26,20 +31,43 @@ class Ticket extends Model // یا همان Ticket شما
 
         static::creating(function ($ticket) {
             if (empty($ticket->tracking_code)) {
-                // تولید یک کد پیگیری یکتا (مثلا: TICK-A1B2C3D4)
                 $ticket->tracking_code = 'TICK-' . strtoupper(Str::random(8));
+            }
+        });
+
+        static::saving(function ($ticket) {
+            if (! $ticket->isDirty('status')) {
+                return;
+            }
+
+            $now = now();
+
+            if ($ticket->status === 'resolved') {
+                if (empty($ticket->resolved_at)) {
+                    $ticket->resolved_at = $now;
+                }
+            } elseif ($ticket->status === 'closed') {
+                if (empty($ticket->closed_at)) {
+                    $ticket->closed_at = $now;
+                }
+                if (empty($ticket->resolved_at)) {
+                    $ticket->resolved_at = $now;
+                }
+            } elseif ($ticket->exists && in_array($ticket->status, ['open', 'pending'], true)) {
+                $ticket->resolved_at = null;
+                $ticket->closed_at = null;
             }
         });
     }
 
     public function company(): BelongsTo
     {
-        return $this->belongsTo(Company::class , 'company_id');
+        return $this->belongsTo(Company::class, 'company_id');
     }
 
     public function targetCompany(): BelongsTo
     {
-        return $this->belongsTo(Company::class , 'target_company_id');
+        return $this->belongsTo(Company::class, 'target_company_id');
     }
 
     public function department(): BelongsTo
@@ -62,7 +90,6 @@ class Ticket extends Model // یا همان Ticket شما
         return $this->belongsTo(TicketCategory::class);
     }
 
-    // استفاده از کامنت‌ها برای پاسخ‌ها و یادداشت‌های داخلی
     public function comments(): HasMany
     {
         return $this->hasMany(TicketComment::class);
@@ -80,7 +107,7 @@ class Ticket extends Model // یا همان Ticket شما
 
     public function getStatusLabelAttribute()
     {
-        return match($this->status) {
+        return match ($this->status) {
             'open'        => 'باز',
             'pending'     => 'در انتظار بررسی',
             'in_progress' => 'در حال بررسی',
@@ -90,10 +117,9 @@ class Ticket extends Model // یا همان Ticket شما
         };
     }
 
-   
     public function getStatusBadgeAttribute()
     {
-        return match($this->status) {
+        return match ($this->status) {
             'open'        => 'bg-secondary',
             'pending'     => 'bg-warning text-dark',
             'in_progress' => 'bg-info text-dark',
@@ -125,7 +151,6 @@ class Ticket extends Model // یا همان Ticket شما
         };
     }
 
-    
     public function canBeEditedBy(User $user): bool
     {
         if ($this->user_id !== $user->id) {
@@ -136,6 +161,6 @@ class Ticket extends Model // یا همان Ticket شما
             ->where('user_id', '!=', $user->id)
             ->exists();
 
-        return !$hasResponseFromOthers;
+        return ! $hasResponseFromOthers;
     }
 }

@@ -26,6 +26,16 @@ class PanelTicketService
         return $user->company_id ? [(int) $user->company_id] : [];
     }
 
+    protected function markFirstResponseIfNeeded(Ticket $ticket, User $actor, bool $isInternal): void
+    {
+        if ($isInternal || (int) $ticket->user_id === (int) $actor->id || $ticket->first_responded_at !== null) {
+            return;
+        }
+
+        $now = now();
+        $ticket->forceFill(['first_responded_at' => $now])->save();
+    }
+
     public function getFilteredTickets(Request $request, User $user)
     {
         $isManager = $this->isCompanyManager($user);
@@ -35,7 +45,7 @@ class PanelTicketService
             || $user->hasPermission('tickets.view')
             || $user->hasPermission('tickets.manage'));
 
-        if (!$hasPermission) {
+        if (! $hasPermission) {
             return Ticket::whereRaw('1 = 0')->paginate(15);
         }
 
@@ -45,13 +55,13 @@ class PanelTicketService
         if ($allowedCompanyIds !== null) {
             $query->where(function ($q) use ($allowedCompanyIds) {
                 $q->whereIn('company_id', $allowedCompanyIds)
-                  ->orWhereIn('target_company_id', $allowedCompanyIds);
+                    ->orWhereIn('target_company_id', $allowedCompanyIds);
             });
 
-            if (!$isManager) {
+            if (! $isManager) {
                 if ($user->level === 'user') {
                     $query->where('user_id', $user->id);
-                } elseif ($user->department_id && !$user->hasPermission('tickets.view-all')) {
+                } elseif ($user->department_id && ! $user->hasPermission('tickets.view-all')) {
                     $query->where('department_id', $user->department_id);
                 }
             }
@@ -66,20 +76,20 @@ class PanelTicketService
 
     public function handleReply(Request $request, Ticket $ticket, User $user)
     {
-        $isAuthor = ($ticket->user_id === $user->id);
+        $isAuthor = ((int) $ticket->user_id === (int) $user->id);
         $isInternal = $request->boolean('is_internal');
         $isElevated = ($user->level === 'creator' || $this->isCompanyManager($user));
 
-        if ($isInternal && !$isAuthor && !$isElevated && !$user->hasPermission('tickets.internal-notes')) {
+        if ($isInternal && ! $isAuthor && ! $isElevated && ! $user->hasPermission('tickets.internal-notes')) {
             return ['status' => false, 'message' => 'شما مجوز ثبت یادداشت داخلی را ندارید.'];
         }
 
-        if (!$isInternal) {
+        if (! $isInternal) {
             $participantIds = $ticket->comments()->where('is_internal', false)->pluck('user_id')
                 ->push($ticket->user_id)
                 ->unique();
 
-            if (!$participantIds->contains($user->id) && !$isAuthor && !$isElevated) {
+            if (! $participantIds->contains($user->id) && ! $isAuthor && ! $isElevated) {
                 if ($participantIds->count() >= 2) {
                     return ['status' => false, 'message' => 'طبق قوانین، حداکثر ۲ نفر می‌توانند در این تیکت به صورت مستقیم گفتگو کنند.'];
                 }
@@ -92,7 +102,9 @@ class PanelTicketService
             'is_internal' => $isInternal,
         ]);
 
-        if (!$isInternal && !$isAuthor && $ticket->status === 'open') {
+        $this->markFirstResponseIfNeeded($ticket, $user, $isInternal);
+
+        if (! $isInternal && ! $isAuthor && $ticket->status === 'open') {
             $ticket->update(['status' => 'in_progress']);
         }
 
@@ -108,30 +120,35 @@ class PanelTicketService
             $isTicketInScope = in_array((int) $ticket->company_id, $allowedCompanyIds, true)
                 || in_array((int) $ticket->target_company_id, $allowedCompanyIds, true);
 
-            if (!$isTicketInScope || !in_array((int) $targetUser->company_id, $allowedCompanyIds, true)) {
+            if (! $isTicketInScope || ! in_array((int) $targetUser->company_id, $allowedCompanyIds, true)) {
                 return ['status' => false, 'message' => 'کارشناس انتخاب‌شده در محدوده شرکت‌های مجاز شما نیست.'];
             }
         }
 
-        $ticket->update([
+        $updates = [
             'assigned_to'            => $targetUser->id,
             'last_sla_reminder_step' => -1,
             'sla_reminder_user_id'   => $targetUser->id,
             'last_sla_reminder_at'   => null,
-        ]);
+        ];
 
         if ($ticket->status === 'open') {
-            $ticket->update(['status' => 'in_progress']);
+            $updates['status'] = 'in_progress';
         }
+
+        $ticket->update($updates);
 
         return ['status' => true, 'message' => 'پشتیبان مسئول با موفقیت تعیین شد.'];
     }
 
     public function storeComment(Request $request, Ticket $ticket, User $authUser): void
     {
+        $isInternal = $request->boolean('is_internal');
+
         $comment = $ticket->comments()->create([
-            'user_id' => $authUser->id,
-            'message' => $request->body,
+            'user_id'     => $authUser->id,
+            'message'     => $request->body,
+            'is_internal' => $isInternal,
         ]);
 
         if ($request->hasFile('attachment')) {
@@ -145,7 +162,9 @@ class PanelTicketService
             ]);
         }
 
-        if ($ticket->status === 'open' && $ticket->user_id !== $authUser->id) {
+        $this->markFirstResponseIfNeeded($ticket, $authUser, $isInternal);
+
+        if (! $isInternal && $ticket->status === 'open' && (int) $ticket->user_id !== (int) $authUser->id) {
             $ticket->update(['status' => 'in_progress']);
         }
     }
